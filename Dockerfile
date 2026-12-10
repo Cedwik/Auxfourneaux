@@ -9,11 +9,14 @@ RUN cargo build --release --locked
 FROM gcr.io/distroless/cc-debian12
 ARG AF_BUILD=0
 ARG AF_APPLI=""
+ARG AF_APPLI_CODE=0
 ARG AF_DATE=""
-ENV AF_BUILD=$AF_BUILD AF_APPLI=$AF_APPLI AF_DATE=$AF_DATE \
+ENV AF_BUILD=$AF_BUILD AF_APPLI=$AF_APPLI AF_APPLI_CODE=$AF_APPLI_CODE AF_DATE=$AF_DATE \
     FOURNEAUX_DATA=/data FOURNEAUX_WEB=/app/web FOURNEAUX_PORT=8450
 COPY --from=build /src/target/release/auxfourneaux-serveur /app/auxfourneaux-serveur
 COPY web /app/web
+# L'appli Android du moment, proposée en mise à jour aux téléphones reliés
+COPY android/apk/Aux-Fourneaux.apk /app/apk/Aux-Fourneaux.apk
 VOLUME /data
 EXPOSE 8450
 ENTRYPOINT ["/app/auxfourneaux-serveur"]

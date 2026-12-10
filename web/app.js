@@ -120,6 +120,9 @@ async function act(fn, after) {
 }
 
 const settings = () => S.data.settings;
+const canEdit = () => !S.me || S.me.role !== 'lecture';
+const isOwner = () => !!S.me && S.me.role === 'proprietaire';
+const ROLES = { proprietaire: 'Propriétaire', membre: 'Peut modifier', lecture: 'Peut seulement regarder' };
 const opt = k => !!(S.data && S.data.settings.opts && S.data.settings.opts[k]);
 async function saveSettings(patch) {
   const j = await api('PUT', '/api/reglages', patch);
@@ -430,6 +433,15 @@ function tabOf(p) {
   return p[0] === 'reglages' ? 'reglages' : '';
 }
 
+/** Photo de profil (ou initiale) : entrée des réglages, comme NidPie. */
+function avatar(size = 40, big) {
+  const me = S.me || { name: 'Propriétaire' };
+  const inner = me.photo ? h('img', { src: '/api/photo-compte/' + me.id + '?v=' + (S.photoV || 0), alt: '', style: `width:${size}px;height:${size}px;border-radius:50%;object-fit:cover` })
+    : h('span', { style: `width:${size}px;height:${size}px;border-radius:50%;background:var(--acc);color:var(--on-acc);display:grid;place-items:center;font-weight:800;font-size:${Math.round(size * 0.42)}px`, text: (me.name || '?').trim()[0].toUpperCase() });
+  if (big) return inner;
+  return h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Réglages et compte (' + me.name + ')', title: me.name, onclick: () => go('#/reglages/compte') }, inner);
+}
+
 function shell(content, opts = {}) {
   const { parts } = route();
   const tab = tabOf(parts);
@@ -437,10 +449,10 @@ function shell(content, opts = {}) {
     opts.back ? iconBtn('back', 'Retour', () => history.length > 1 ? history.back() : go(opts.back)) : null,
     h('div', { class: 'label', text: opts.label || HEAD[tab] || 'Aux Fourneaux' }),
     opts.actions || null,
-    tab === 'reglages' ? null : iconBtn('settings', 'Réglages', () => go('#/reglages')));
+    tab === 'reglages' ? null : avatar());
   const nav = h('nav', { class: 'nav', 'aria-label': 'Onglets' },
     TABS.slice(0, 2).map(([k, l, ic]) => h('a', { href: '#/' + k, class: tab === k ? 'on' : null, 'aria-current': tab === k ? 'page' : null }, icon(ic), l)),
-    h('button', { class: 'plus', type: 'button', 'aria-label': tab === 'courses' ? 'Ajouter un article' : 'Nouvelle recette', title: tab === 'courses' ? 'Ajouter un article' : 'Nouvelle recette', onclick: () => {
+    !canEdit() ? null : h('button', { class: 'plus', type: 'button', 'aria-label': tab === 'courses' ? 'Ajouter un article' : 'Nouvelle recette', title: tab === 'courses' ? 'Ajouter un article' : 'Nouvelle recette', onclick: () => {
       if (tab === 'courses') { const i = $('#list-input'); if (i) i.focus(); } else go('#/modifier/nouvelle');
     } }, icon('plus')),
     TABS.slice(2).map(([k, l, ic]) => h('a', { href: '#/' + k, class: tab === k ? 'on' : null, 'aria-current': tab === k ? 'page' : null }, icon(ic), l)));
@@ -483,11 +495,11 @@ function viewTonight() {
       col.append(h('button', { class: 'btn primary big block', type: 'button', onclick: () => startCook(pickRecipe.id) }, icon('flame'), 'Aux fourneaux'),
         h('a', { class: 'btn block', href: '#/recette/' + pickRecipe.id }, 'Voir la recette'));
     }
-    col.append(h('button', { class: 'btn block' + (pickRecipe ? '' : ' primary'), type: 'button', onclick: () => act(async () => {
+    if (canEdit()) col.append(h('button', { class: 'btn block' + (pickRecipe ? '' : ' primary'), type: 'button', onclick: () => act(async () => {
       await api('POST', '/api/plats/choisi', { name: pick.name });
       S.data = await api('GET', '/api/tout'); toast('Bon appétit ! « ' + pick.name + ' » ne sera pas re-proposé pendant 5 jours.');
-    }) }, 'C\'est choisi'),
-    h('button', { class: 'btn block', type: 'button', onclick: () => act(roll) }, 'Un autre'));
+    }) }, 'C\'est choisi'));
+    col.append(h('button', { class: 'btn block', type: 'button', onclick: () => act(roll) }, 'Un autre'));
     hero.append(col);
   }
   box.append(hero);
@@ -629,7 +641,7 @@ function viewRecipes() {
         if (!closed) out.push(h('div', { class: 'grid' }, by.get(g).map(recipeCard)));
       }
     }
-    if (d.recipes.length) out.push(h('div', { class: 'grid', style: 'margin-top:12px' }, h('button', { class: 'rcard add', type: 'button', onclick: importMenu }, '+ Importer une recette')));
+    if (d.recipes.length && canEdit()) out.push(h('div', { class: 'grid', style: 'margin-top:12px' }, h('button', { class: 'rcard add', type: 'button', onclick: importMenu }, '+ Importer une recette')));
     listBox.replaceChildren(...out);
   };
   search.addEventListener('input', () => { recipeQuery = search.value; drawList(); });
@@ -731,7 +743,7 @@ function viewRecipe(id) {
   const m = view.mold[r.id];
   const actions = h('div', { class: 'actions-bar' },
     iconBtn('share', 'Partager la recette', () => share(r.name, shareText(r, ings))),
-    h('button', { class: 'icon-btn', type: 'button', 'aria-label': r.fav ? 'Retirer des favoris' : 'Ajouter aux favoris', title: r.fav ? 'Retirer des favoris' : 'Ajouter aux favoris', 'aria-pressed': String(r.fav),
+    !canEdit() ? null : h('button', { class: 'icon-btn', type: 'button', 'aria-label': r.fav ? 'Retirer des favoris' : 'Ajouter aux favoris', title: r.fav ? 'Retirer des favoris' : 'Ajouter aux favoris', 'aria-pressed': String(r.fav),
       onclick: () => act(() => api('POST', '/api/recette/' + r.id + '/favori', { fav: !r.fav }), () => toast(r.fav ? 'Retirée des favoris' : 'Ajoutée aux favoris')) },
       (() => { const s = icon('star'); if (r.fav) s.style.fill = 'currentColor'; return s; })()));
 
@@ -752,7 +764,7 @@ function viewRecipe(id) {
       h('a', { href: '#', onclick: e => { e.preventDefault(); delete view.mold[r.id]; render(); } }, 'Annuler l\'adaptation au moule')) : null,
     h('ul', { class: 'ings' }, ings.map(g => { const [q, nm] = ingParts(g); return h('li', {}, h('span', { class: 'q', text: q }), h('span', { text: nm })); })),
     h('div', { class: 'btn-col', style: 'margin-top:14px' },
-      h('button', { class: 'btn block', type: 'button', onclick: () => act(async () => {
+      !canEdit() ? null : h('button', { class: 'btn block', type: 'button', onclick: () => act(async () => {
         const j = await api('POST', '/api/recette/' + r.id + '/courses', { ings });
         S.data.list = j.list; toast(plural(j.added, 'ingrédient ajouté', 'ingrédients ajoutés') + ' à la liste de courses.');
       }) }, icon('cart'), 'Ajouter à la liste de courses'),
@@ -763,7 +775,7 @@ function viewRecipe(id) {
       r.steps.length ? h('ol', { class: 'steps' }, r.steps.map(s => h('li', { text: temps(s) }))) : h('p', { class: 'muted', text: 'Pas encore d\'étapes.' })),
     r.notes ? h('div', { class: 'card' }, h('h2', { style: 'font-size:20px;margin-bottom:8px', text: 'Notes' }), h('div', { class: 'notes', text: temps(r.notes) })) : null,
     opt('journal') ? journalCard(r) : null,
-    h('div', { class: 'btn-row no-print' },
+    !canEdit() ? null : h('div', { class: 'btn-row no-print' },
       h('a', { class: 'btn', href: '#/modifier/' + r.id }, icon('edit'), 'Modifier'),
       h('button', { class: 'btn danger', type: 'button', onclick: () => confirmBox('Supprimer la recette « ' + r.name + ' » ?', 'Supprimer', () => act(() => api('DELETE', '/api/recette/' + r.id), () => { toast('Recette supprimée.'); go('#/recettes'); })) }, 'Supprimer')));
 
@@ -800,7 +812,7 @@ function journalCard(r) {
   const entries = S.data.journal.filter(e => e.recipe === r.id).sort((a, b) => b.date - a.date);
   return h('div', { class: 'card' },
     h('div', { class: 'row' }, h('h2', { class: 'grow', style: 'font-size:20px', text: 'Journal' }),
-      h('button', { class: 'btn', type: 'button', onclick: () => cookedDialog(r) }, 'J\'ai fait cette recette')),
+      canEdit() ? h('button', { class: 'btn', type: 'button', onclick: () => cookedDialog(r) }, 'J\'ai fait cette recette') : null),
     entries.length ? entries.map(e => h('div', { class: 'journal-row' },
       h('div', { class: 'grow' }, h('div', {}, h('b', { text: 'Faite le ' + fmtDate(e.date) }), e.stars ? h('span', { class: 'stars', text: '  ' + '★'.repeat(e.stars) + '☆'.repeat(5 - e.stars) }) : null),
         e.note ? h('div', { class: 'muted small', text: e.note }) : null),
@@ -941,7 +953,7 @@ function cookKeys(e) {
 function cookMove(dir) {
   const r = recipe(C.id); if (!r) return;
   const last = r.steps.length;
-  if (dir > 0 && C.page >= last) { stopCook(); toast('Bon appétit !'); if (opt('journal')) cookedDialog(r); return; }
+  if (dir > 0 && C.page >= last) { stopCook(); toast('Bon appétit !'); if (opt('journal') && canEdit()) cookedDialog(r); return; }
   const p = Math.max(0, Math.min(last, C.page + dir));
   if (p === C.page) return;
   C.page = p; drawCook(dir);
@@ -1039,7 +1051,8 @@ function viewList() {
   };
   input.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
   const shop = settings().shop || '';
-  box.append(h('div', { class: 'add-line' }, input, h('button', { class: 'btn primary', type: 'button', onclick: add }, 'Ajouter')),
+  if (!canEdit()) box.append(h('p', { class: 'hint', text: 'Votre compte peut seulement regarder : la liste se met à jour toute seule.' }));
+  box.append(canEdit() ? h('div', { class: 'add-line' }, input, h('button', { class: 'btn primary', type: 'button', onclick: add }, 'Ajouter')) : '',
     h('a', { class: 'btn block', style: 'margin:6px 0 4px', href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(shop || 'supermarché'), target: '_blank', rel: 'noopener noreferrer' },
       icon('store'), shop ? 'Trouver un magasin : ' + shop : 'Trouver un supermarché'));
   const todo = d.list.filter(i => !i.done), done = d.list.filter(i => i.done);
@@ -1055,7 +1068,7 @@ function viewList() {
     const text = 'Liste de courses\n' + todo.map(i => '- ' + ingText(i)).join('\n');
     box.append(h('div', { class: 'btn-col', style: 'margin-top:18px' },
       h('button', { class: 'btn block', type: 'button', onclick: () => share('Liste de courses', text) }, icon('share'), 'Partager la liste'),
-      h('div', { class: 'btn-row' },
+      !canEdit() ? null : h('div', { class: 'btn-row' },
         h('button', { class: 'btn', type: 'button', disabled: !done.length, onclick: () => act(async () => { const j = await api('POST', '/api/courses/vider', { tout: false }); S.data.list = j.list; }) }, 'Retirer les cochés'),
         h('button', { class: 'btn danger', type: 'button', onclick: () => confirmBox('Vider toute la liste de courses ?', 'Vider', () => act(async () => { const j = await api('POST', '/api/courses/vider', { tout: true }); S.data.list = j.list; })) }, 'Tout vider'))));
   }
@@ -1065,10 +1078,11 @@ function viewList() {
 function itemRow(it) {
   const [q, n] = ingParts(it);
   const check = () => act(async () => { const j = await api('POST', '/api/courses/' + it.id + '/cocher'); S.data.list = j.list; });
+  const ro = !canEdit();
   return h('div', { class: 'item' + (it.done ? ' done' : '') },
-    h('button', { class: 'box', type: 'button', role: 'checkbox', 'aria-checked': String(it.done), 'aria-label': (it.done ? 'Décocher ' : 'Cocher ') + n, onclick: check }, it.done ? '✓' : ''),
-    h('div', { class: 'txt', onclick: () => editItem(it) }, q ? h('b', { text: q + ' ' }) : null, n),
-    iconBtn('edit', 'Modifier ' + n, () => editItem(it)));
+    h('button', { class: 'box', type: 'button', role: 'checkbox', disabled: ro, 'aria-checked': String(it.done), 'aria-label': (it.done ? 'Décocher ' : 'Cocher ') + n, onclick: check }, it.done ? '✓' : ''),
+    h('div', { class: 'txt', onclick: ro ? null : () => editItem(it) }, q ? h('b', { text: q + ' ' }) : null, n),
+    ro ? null : iconBtn('edit', 'Modifier ' + n, () => editItem(it)));
 }
 
 function editItem(it) {
@@ -1333,16 +1347,14 @@ function toggleRow(title, sub, checked, onchange) {
 }
 
 function viewSettings(sec) {
-  sec = SECTIONS.some(s => s[0] === sec) ? sec : 'options';
+  const allowed = canEdit() ? SECTIONS : SECTIONS.filter(x => ['compte', 'sauvegarde', 'apropos'].includes(x[0]));
+  sec = allowed.some(s => s[0] === sec) ? sec : allowed === SECTIONS ? 'options' : 'compte';
   const st = settings();
-  const nav = h('nav', { 'aria-label': 'Rubriques' }, SECTIONS.map(([k, l, ic]) => h('button', { class: k === sec ? 'on' : '', type: 'button', 'aria-current': k === sec ? 'page' : null, onclick: () => location.replace('#/reglages/' + k) }, icon(ic), l)));
+  const nav = h('nav', { 'aria-label': 'Rubriques' }, allowed.map(([k, l, ic]) => h('button', { class: k === sec ? 'on' : '', type: 'button', 'aria-current': k === sec ? 'page' : null, onclick: () => location.replace('#/reglages/' + k) }, icon(ic), l)));
   const body = h('div', { class: 'card' });
   const save = patch => act(() => saveSettings(patch));
   if (sec === 'compte') {
-    body.append(h('h2', { style: 'font-size:20px;margin-bottom:8px', text: 'Compte' }),
-      h('p', { class: 'muted', text: 'Vous êtes connecté sur cet appareil. Le code d\'accès se change sur le serveur (variable FOURNEAUX_CODE du conteneur).' }),
-      h('p', { class: 'hint', text: 'Appli Android (0.10 et plus) : Paramètres > Site Aux Fourneaux, avec l\'adresse de ce site et le même code. Recettes, photos, courses, plats, cuissons, journal et menu se synchronisent tout seuls.' }),
-      h('button', { class: 'btn', type: 'button', style: 'margin-top:10px', onclick: async () => { try { await api('POST', '/api/deconnexion', {}); } catch (e) { /* rien */ } S.data = null; showLogin(); } }, icon('logout'), 'Se déconnecter'));
+    body.append(...accountSection());
   } else if (sec === 'mesures') {
     body.append(h('h2', { style: 'font-size:20px;margin-bottom:8px', text: 'Mesures' }),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Système de mesure' },
@@ -1375,6 +1387,7 @@ function viewSettings(sec) {
       h('div', { class: 'section' }, h('h2', { text: 'Télécharger' })),
       h('a', { class: 'btn primary', href: '/api/sauvegarde', download: '' }, icon('save'), 'Télécharger la sauvegarde (.zip)'),
       h('p', { class: 'hint', text: 'Pour mettre les recettes du site dans l\'appli : envoyez ce fichier sur le téléphone, puis Paramètres > Sauvegarde > Restaurer.' }),
+      ...(canEdit() ? [
       h('div', { class: 'section' }, h('h2', { text: 'Restaurer' })),
       h('p', { class: 'hint', text: 'Les recettes absentes du site sont ajoutées ; celles déjà présentes sont gardées telles quelles.' }),
       file, res,
@@ -1386,7 +1399,7 @@ function viewSettings(sec) {
           S.data = await api('GET', '/api/tout');
           res.textContent = plural(j.added, 'recette ajoutée', 'recettes ajoutées') + ', ' + plural(j.kept, 'déjà présente', 'déjà présentes') + '.';
         } catch (e) { res.textContent = e.message; }
-      } }, 'Restaurer ce fichier'));
+      } }, 'Restaurer ce fichier')] : []));
   } else {
     body.append(h('h2', { style: 'font-size:20px;margin-bottom:8px', text: 'À propos' }),
       h('p', {}, 'Aux Fourneaux, le site. Les mêmes recettes, courses, idées et outils que l\'appli, depuis n\'importe quel navigateur relié par Tailscale.'),
@@ -1477,17 +1490,143 @@ function appearance() {
 
 // ---------- Connexion ----------
 
-function showLogin() {
-  const code = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Code d\'accès', placeholder: 'Code d\'accès' });
+function loginCard(...kids) {
+  return h('div', { class: 'login' }, h('div', { class: 'card' }, h('img', { src: 'icone-192.png', alt: '' }), h('h1', { text: 'Aux Fourneaux' }), ...kids));
+}
+
+function showLogin(withCode) {
+  const inv = (location.hash.match(/invitation=([0-9a-f]{48})/) || [])[1];
+  if (inv) return showInvitation(inv);
   const err = h('p', { class: 'err', role: 'alert' });
   const btn = h('button', { class: 'btn primary big block', type: 'submit', style: 'margin-top:12px' }, 'Entrer');
-  $('#app').replaceChildren(h('div', { class: 'login' }, h('form', { class: 'card', onsubmit: async e => {
+  const name = h('input', { type: 'text', autocomplete: 'username', placeholder: 'Nom', 'aria-label': 'Nom', autocapitalize: 'words' });
+  const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Mot de passe', 'aria-label': 'Mot de passe', style: 'margin-top:8px' });
+  const code = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Code d\'accès', 'aria-label': 'Code d\'accès' });
+  const form = h('form', { onsubmit: async e => {
     e.preventDefault(); err.textContent = ''; btn.disabled = true;
-    try { await api('POST', '/api/connexion', { code: code.value }); await start(); }
-    catch (ex) { err.textContent = ex.message; btn.disabled = false; code.select(); }
-  } }, h('img', { src: 'icone-192.png', alt: '' }), h('h1', { text: 'Aux Fourneaux' }), h('p', { class: 'muted', text: 'Vos recettes, vos courses, vos idées de repas.' }), code, err, btn)));
+    try { await api('POST', '/api/connexion', withCode ? { code: code.value } : { nom: name.value, mdp: pw.value }); await start(); }
+    catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+  } }, h('p', { class: 'muted', text: 'Vos recettes, vos courses, vos idées de repas.' }),
+  withCode ? code : h('div', {}, name, pw), err, btn,
+  h('button', { class: 'btn ghost block', type: 'button', style: 'margin-top:6px', onclick: () => showLogin(!withCode) }, withCode ? 'Entrer avec mon nom' : 'Entrer avec le code d\'accès'));
+  $('#app').replaceChildren(loginCard(form));
   renderBadge();
-  setTimeout(() => code.focus(), 30);
+  setTimeout(() => (withCode ? code : name).focus(), 30);
+}
+
+async function showInvitation(token) {
+  let info;
+  try { info = await (await fetch('/api/invitation?jeton=' + token)).json(); } catch (e) { info = { erreur: 'Serveur injoignable.' }; }
+  if (!info.valide) {
+    $('#app').replaceChildren(loginCard(h('p', { class: 'err', text: info.erreur || 'Invitation inconnue, déjà utilisée ou expirée.' }),
+      h('button', { class: 'btn block', type: 'button', onclick: () => { history.replaceState(null, '', '#/'); showLogin(); } }, 'Aller à la connexion')));
+    return;
+  }
+  const name = h('input', { type: 'text', autocomplete: 'username', maxlength: 40, 'aria-label': 'Votre nom' });
+  const pw = h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': 'Mot de passe' });
+  const pw2 = h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': 'Mot de passe, encore' });
+  const err = h('p', { class: 'err', role: 'alert' });
+  const btn = h('button', { class: 'btn primary big block', type: 'submit', style: 'margin-top:8px' }, 'Créer mon compte');
+  $('#app').replaceChildren(loginCard(h('form', { style: 'text-align:left', onsubmit: async e => {
+    e.preventDefault(); err.textContent = '';
+    if (pw.value !== pw2.value) { err.textContent = 'Les deux mots de passe ne sont pas les mêmes.'; return; }
+    btn.disabled = true;
+    try { await api('POST', '/api/inscription', { jeton: token, nom: name.value, mdp: pw.value }); history.replaceState(null, '', '#/'); await start(); toast('Bienvenue !'); }
+    catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+  } }, h('p', { class: 'muted', style: 'text-align:center', text: 'Vous êtes invité : ' + (ROLES[info.role] || '').toLowerCase() + '.' }),
+  field('Votre nom', name), field('Mot de passe (8 caractères au moins)', pw), field('Mot de passe, encore', pw2), err, btn)));
+  setTimeout(() => name.focus(), 30);
+}
+
+function accountSection() {
+  const me = S.me;
+  const out = [h('h2', { style: 'font-size:20px;margin-bottom:12px', text: 'Compte' })];
+  const logout = h('button', { class: 'btn block', type: 'button', onclick: async () => { try { await api('POST', '/api/deconnexion', {}); } catch (e) { /* rien */ } S.data = null; S.me = null; showLogin(); } }, icon('logout'), 'Se déconnecter');
+  if (!me.account) {
+    // entré par le code d'accès
+    out.push(h('div', { class: 'row', style: 'margin-bottom:12px' }, avatar(56, true), h('div', {}, h('b', { text: 'Propriétaire' }), h('div', { class: 'muted small', text: 'Entré avec le code d\'accès' }))));
+    if (!me.ownerAccountExists) {
+      const n = h('input', { type: 'text', maxlength: 40, autocomplete: 'username' });
+      const p1 = h('input', { type: 'password', autocomplete: 'new-password' });
+      const err = h('p', { class: 'err', role: 'alert' });
+      out.push(h('p', { class: 'muted', text: 'Créez votre compte de propriétaire : vous entrerez ensuite avec votre nom et votre mot de passe, et vous pourrez inviter vos proches.' }),
+        h('form', { onsubmit: async e => { e.preventDefault(); err.textContent = '';
+          try { await api('POST', '/api/moi/creer', { nom: n.value, mdp: p1.value }); S.me = await api('GET', '/api/moi'); toast('Compte créé.'); render(); } catch (ex) { err.textContent = ex.message; } } },
+        field('Nom', n), field('Mot de passe (8 caractères au moins)', p1), err, h('button', { class: 'btn primary', type: 'submit' }, 'Créer mon compte')));
+    } else out.push(h('p', { class: 'hint', text: 'Pour gérer votre profil, déconnectez-vous puis entrez avec votre nom et votre mot de passe.' }));
+    out.push(h('div', { style: 'margin-top:14px' }, logout));
+  } else {
+    const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/gif', hidden: true, onchange: async () => {
+      const f = file.files[0]; if (!f) return;
+      if (f.size > 8 * 1024 * 1024) { toast('Photo trop grosse (8 Mo au plus).'); return; }
+      act(async () => { S.me = await api('PUT', '/api/moi/photo', f, true); S.photoV = Date.now(); });
+    } });
+    out.push(h('div', { class: 'row', style: 'margin-bottom:10px' }, avatar(72, true),
+      h('div', { class: 'grow' }, h('b', { style: 'font-size:19px', text: me.name }), h('div', { class: 'muted small', text: ROLES[me.role] }))),
+      h('div', { class: 'row', style: 'margin-bottom:14px' }, h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, me.photo ? 'Changer la photo' : 'Ajouter une photo'),
+        me.photo ? h('button', { class: 'btn ghost', type: 'button', onclick: () => act(async () => { S.me = await api('DELETE', '/api/moi/photo'); }) }, 'Retirer') : null), file);
+    const n = h('input', { type: 'text', value: me.name, maxlength: 40 });
+    out.push(h('form', { onsubmit: e => { e.preventDefault(); act(async () => { S.me = await api('PUT', '/api/moi', { nom: n.value }); }, () => toast('Nom enregistré.')); } },
+      field('Nom', n), h('button', { class: 'btn', type: 'submit' }, 'Enregistrer le nom')));
+    const cur = h('input', { type: 'password', autocomplete: 'current-password' });
+    const np = h('input', { type: 'password', autocomplete: 'new-password' });
+    const perr = h('p', { class: 'err', role: 'alert' });
+    out.push(h('div', { class: 'section' }, h('h2', { text: 'Mot de passe' })),
+      h('form', { onsubmit: async e => { e.preventDefault(); perr.textContent = '';
+        try { S.me = await api('PUT', '/api/moi', { actuel: cur.value, mdp: np.value }); cur.value = np.value = ''; toast('Mot de passe changé. Vos autres appareils devront se reconnecter.'); } catch (ex) { perr.textContent = ex.message; } } },
+      field('Mot de passe actuel', cur), field('Nouveau mot de passe (8 caractères au moins)', np), perr, h('button', { class: 'btn', type: 'submit' }, 'Changer le mot de passe')),
+      h('div', { class: 'btn-col', style: 'margin-top:18px' }, logout,
+        h('button', { class: 'btn danger block', type: 'button', onclick: () => dialog('Supprimer mon compte', close => {
+          const p = h('input', { type: 'password', autocomplete: 'current-password' });
+          const e2 = h('p', { class: 'err', role: 'alert' });
+          return h('form', { onsubmit: async e => { e.preventDefault();
+            try { await api('DELETE', '/api/moi', { mdp: p.value }); close(); S.data = null; S.me = null; showLogin(); toast('Compte supprimé.'); } catch (ex) { e2.textContent = ex.message; } } },
+          h('p', { class: 'muted', text: 'Votre compte et votre photo sont effacés. Les recettes, partagées, restent.' }), field('Votre mot de passe', p), e2,
+          h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Annuler'), h('button', { class: 'btn primary danger-fill', type: 'submit' }, 'Supprimer')));
+        }) }, 'Supprimer mon compte')));
+  }
+  if (isOwner()) out.push(...accountsAdmin());
+  out.push(h('div', { class: 'section' }, h('h2', { text: 'Appli Android' })),
+    h('p', { class: 'hint', text: 'Paramètres > Site Aux Fourneaux, avec l\'adresse de ce site et le code d\'accès. Recettes, courses et le reste se mettent à jour tout seuls des deux côtés.' }),
+    V.appli ? h('a', { class: 'btn', href: '/telecharger/Aux-Fourneaux.apk', download: '' }, 'Télécharger l\'appli ' + V.appli) : null);
+  return out;
+}
+
+function accountsAdmin() {
+  const box = h('div', {}, h('p', { class: 'muted small', text: 'Chargement…' }));
+  const draw = async () => {
+    try {
+      const [c, i] = await Promise.all([api('GET', '/api/comptes'), api('GET', '/api/invitations')]);
+      fill(box,
+        c.comptes.length ? c.comptes.map(a => h('div', { class: 'list-row', style: 'cursor:default;flex-wrap:wrap;align-items:center' },
+          a.photo ? h('img', { src: '/api/photo-compte/' + a.id + '?v=' + (S.photoV || 0), alt: '', style: 'width:40px;height:40px;border-radius:50%;object-fit:cover' })
+            : h('span', { style: 'width:40px;height:40px;border-radius:50%;background:var(--acc-light);color:var(--acc);display:grid;place-items:center;font-weight:800', text: a.name[0].toUpperCase() }),
+          h('div', { class: 'grow' }, h('div', { class: 't', text: a.name + (a.moi ? ' (vous)' : '') }), h('div', { class: 's', text: 'Depuis le ' + fmtDate(a.created) })),
+          a.moi ? null : iconBtn('close', 'Retirer ' + a.name, () => confirmBox('Retirer le compte de ' + a.name + ' ?', 'Retirer', async () => { try { await api('DELETE', '/api/comptes/' + a.id); draw(); } catch (e) { toast(e.message); } })),
+          (() => { const sel = h('select', { 'aria-label': 'Rôle de ' + a.name, style: 'flex-basis:100%;min-height:44px' }, Object.entries(ROLES).map(([k, l]) => h('option', { value: k, text: l })));
+            sel.value = a.role;
+            sel.addEventListener('change', async () => { try { await api('PUT', '/api/comptes/' + a.id, { role: sel.value }); toast('Rôle de ' + a.name + ' changé.'); if (a.moi) S.me = await api('GET', '/api/moi'); draw(); } catch (e) { toast(e.message); draw(); } });
+            return sel; })())) : h('p', { class: 'hint', text: 'Aucun compte pour l\'instant.' }),
+        i.invitations.length ? h('div', { class: 'section' }, h('h2', { style: 'font-size:16px', text: 'Invitations en attente' })) : null,
+        i.invitations.map(x => h('div', { class: 'list-row', style: 'cursor:default' }, h('div', { class: 'grow' }, h('div', { class: 't', text: ROLES[x.role] }), h('div', { class: 's', text: 'Valable jusqu\'au ' + fmtDate(x.expires) })),
+          iconBtn('close', 'Annuler cette invitation', async () => { await api('DELETE', '/api/invitations/' + x.id).catch(() => {}); draw(); }))));
+    } catch (e) { fill(box, h('p', { class: 'err', text: e.message })); }
+  };
+  draw();
+  const invite = role => act(async () => {
+    const j = await api('POST', '/api/invitations', { role });
+    const link = location.origin + '/#invitation=' + j.jeton;
+    draw();
+    dialog('Lien d\'invitation', close => h('div', {},
+      h('p', { class: 'muted', text: 'À envoyer à la personne (valable 7 jours, une seule fois). Elle doit être sur votre Tailscale pour ouvrir le site.' }),
+      h('input', { type: 'text', value: link, readonly: true, onfocus: e => e.target.select(), 'aria-label': 'Lien' }),
+      h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link); toast('Lien copié.'); } catch (e) { toast('Copie impossible : sélectionnez le lien.'); } } }, 'Copier'),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); share('Aux Fourneaux', 'Rejoins ma cuisine sur Aux Fourneaux : ' + link); } }, 'Partager'))));
+  });
+  return [h('div', { class: 'section' }, h('h2', { text: 'Comptes de la maison' })), box,
+    h('div', { class: 'btn-col', style: 'margin-top:10px' },
+      h('button', { class: 'btn primary block', type: 'button', onclick: () => invite('membre') }, 'Inviter : peut modifier'),
+      h('button', { class: 'btn block', type: 'button', onclick: () => invite('lecture') }, 'Inviter : peut seulement regarder'))];
 }
 
 // ---------- Affichage ----------
@@ -1527,17 +1666,43 @@ function render() {
 window.addEventListener('hashchange', () => { if (C.el) stopCook(); render(); });
 
 async function start() {
-  S.data = await api('GET', '/api/tout');
+  const [d, me] = await Promise.all([api('GET', '/api/tout'), api('GET', '/api/moi')]);
+  S.data = d; S.me = me;
   applyTheme();
   render();
   checkVersion();
+  live();
 }
+
+/** Mise à jour en direct : toutes les 15 s (et au retour sur l'onglet), si quelque chose a changé ailleurs
+ *  (téléphone, autre navigateur), on recharge les données, sauf pendant une saisie. */
+let liveTimer = 0;
+function busy() {
+  const a = document.activeElement;
+  return !!document.querySelector('dialog[open]') || route().parts[0] === 'modifier' || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox');
+}
+async function live() {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(live, 15000);
+  if (!S.data || document.hidden || busy()) return;
+  try {
+    const r = await fetch('/api/rev', { credentials: 'same-origin' });
+    if (!r.ok) return;
+    const { rev } = await r.json();
+    if (rev === S.data.rev) return;
+    const d = await api('GET', '/api/tout');
+    if (busy()) return;
+    S.data = d;
+    render();
+  } catch (e) { /* hors ligne : on réessaiera */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.data) live(); });
 
 (async function boot() {
   applyPalette(currentPalette());
   try {
     const e = await (await fetch('/api/etat', { credentials: 'same-origin' })).json();
-    if (e.connecte) await start(); else showLogin();
+    if (e.connecte && !/invitation=/.test(location.hash)) await start(); else showLogin();
   } catch (err) {
     $('#app').replaceChildren(h('div', { class: 'login' }, h('div', { class: 'card' }, h('h1', { text: 'Aux Fourneaux' }), h('p', { class: 'muted', text: 'Serveur injoignable. Vérifiez que Tailscale est allumé, puis rechargez la page.' }),
       h('button', { class: 'btn primary', type: 'button', onclick: () => location.reload() }, 'Recharger'))));

@@ -26,7 +26,7 @@ import java.util.HashSet;
 final class Sync {
     static final String[] FILES = {"recipes", "list", "dishes", "cookings", "journal", "week"};
     private static final String BASE = "sync_base.json";
-    private static final long AUTO_EVERY = 10 * 60 * 1000L;
+    private static final long CHECK_EVERY = 14 * 1000L; // regarder s'il y a du nouveau sur le site, au plus toutes les 15 s environ
     private static final int PHOTO_MAX = 8 * 1024 * 1024;
     private static volatile boolean running = false;
 
@@ -81,13 +81,37 @@ final class Sync {
         } catch (Exception e) { return ""; }
     }
 
-    /** À l'ouverture (au plus toutes les 10 minutes) ou à la fermeture (seulement si quelque chose a changé). */
-    static void auto(Context c, boolean onlyIfChanged, Done done) {
+    /**
+     * Mise à jour automatique : synchronise tout de suite si le téléphone a changé quelque chose ;
+     * sinon demande au site son numéro de révision (petite requête) et synchronise seulement s'il a bougé.
+     * pushOnly : en quittant l'appli, on envoie seulement ce qui a changé.
+     */
+    static void auto(Context ctx, boolean pushOnly, final Done done) {
+        final Context c = ctx.getApplicationContext();
         if (!configured(c) || running) return;
-        SharedPreferences p = prefs(c);
-        if (onlyIfChanged) { if (localHash(c).equals(p.getString("hash", ""))) return; }
-        else if (System.currentTimeMillis() - p.getLong("last", 0) < AUTO_EVERY) return;
-        start(c, done);
+        final SharedPreferences p = prefs(c);
+        if (!localHash(c).equals(p.getString("hash", ""))) { start(c, done); return; }
+        if (pushOnly) return;
+        long now = System.currentTimeMillis();
+        if (now - p.getLong("checked", 0) < CHECK_EVERY) return;
+        p.edit().putLong("checked", now).apply();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    String[] why = new String[1];
+                    String addr = cleanAddress(address(c), why);
+                    if (addr == null) return;
+                    Http r = http("GET", addr + "/api/rev", null, null, Secret.get(c), 4096);
+                    if (r.status != 200) return;
+                    long rev = new JSONObject(new String(r.body, "UTF-8")).optLong("rev", -1);
+                    if (rev != p.getLong("rev", -2) && !running) {
+                        new Handler(Looper.getMainLooper()).post(new Runnable() {
+                            public void run() { if (!running) start(c, done); }
+                        });
+                    }
+                } catch (Exception ignored) { } // hors de la maison sans Tailscale : on réessaiera
+            }
+        }).start();
     }
 
     static void now(Context c, Done done) {
@@ -234,7 +258,7 @@ final class Sync {
                 }
             } catch (Exception ignored) { }
         }
-        prefs(c).edit().putLong("last", System.currentTimeMillis()).putString("hash", localHash(c)).apply();
+        prefs(c).edit().putLong("last", System.currentTimeMillis()).putString("hash", localHash(c)).putLong("rev", m.optLong("rev", -1)).apply();
         ListWidget.refresh(c);
         return null;
     }
@@ -262,6 +286,8 @@ final class Sync {
             return status == 404 ? "Ce n'est pas l'adresse du site Aux Fourneaux (ou il est trop ancien)." : "Le site a répondu " + status + ".";
         }
     }
+
+    static Http httpGet(String url, String code, int max) throws Exception { return http("GET", url, null, null, code, max); }
 
     private static Http http(String method, String url, byte[] data, String type, String code, int max) throws Exception {
         HttpURLConnection k = (HttpURLConnection) new URL(url).openConnection();

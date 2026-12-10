@@ -21,15 +21,21 @@ jobs:
           cd serveur && cargo build --release --locked && cd ..
           python3 -m http.server 8460 --bind 127.0.0.1 --directory tests/pages &
           # deux serveurs vides : un pour la synchronisation, un pour les autres contrôles
-          for p in 8450 8451; do
+          for p in 8450 8451 8452; do
             FOURNEAUX_CODE=code-essai-123 FOURNEAUX_DATA=$RUNNER_TEMP/data-$p FOURNEAUX_PORT=$p FOURNEAUX_WEB=web AF_BUILD=5 \
-              FOURNEAUX_TEST_RESEAU_LOCAL=1 serveur/target/release/auxfourneaux-serveur &
+              FOURNEAUX_APK=android/apk/Aux-Fourneaux.apk FOURNEAUX_TEST_RESEAU_LOCAL=1 serveur/target/release/auxfourneaux-serveur &
           done
           sleep 2
+          python3 tests/test_comptes.py http://127.0.0.1:8452 code-essai-123
           python3 tests/test_synchro.py http://127.0.0.1:8451 code-essai-123
           python3 tests/test_serveur.py http://127.0.0.1:8450 code-essai-123
       - name: Syntaxe du site
         run: node --check web/app.js
+      - name: L'appli fournie a bien la version de build.sh
+        run: |
+          VC=$(sed -n 's/^VC=\([0-9]*\);.*/\1/p' android/build.sh)
+          AAPT2=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
+          $AAPT2 dump badging android/apk/Aux-Fourneaux.apk | grep -q "versionCode='$VC'" || { echo "android/apk/Aux-Fourneaux.apk n'est pas la version $VC"; exit 1; }
 
   image:
     needs: controles
@@ -44,10 +50,11 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APPLI=$(sed -n 's/^VC=[0-9]*; VN=\([0-9.]*\).*/\1/p' android/build.sh)
+          APPLI_CODE=$(sed -n 's/^VC=\([0-9]*\);.*/\1/p' android/build.sh)
           DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           IMG=ghcr.io/cedwik/auxfourneaux
           echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker build --build-arg AF_BUILD=${{ github.run_number }} --build-arg AF_APPLI="$APPLI" --build-arg AF_DATE="$DATE" \
+          docker build --build-arg AF_BUILD=${{ github.run_number }} --build-arg AF_APPLI="$APPLI" --build-arg AF_APPLI_CODE="$APPLI_CODE" --build-arg AF_DATE="$DATE" \
             -t $IMG:latest -t $IMG:build-${{ github.run_number }} .
           docker push $IMG:latest
           docker push $IMG:build-${{ github.run_number }}

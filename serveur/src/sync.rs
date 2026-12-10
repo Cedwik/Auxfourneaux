@@ -175,7 +175,7 @@ pub fn synchro(d: &mut Data, body: &Value) -> Value {
 
     json!({
         "recipes": d.recipes, "list": d.list, "dishes": d.dishes, "cookings": d.cookings,
-        "journal": d.journal, "week": d.week, "missingPhotos": missing, "at": now_ms()
+        "journal": d.journal, "week": d.week, "missingPhotos": missing, "at": now_ms(), "rev": d.rev
     })
 }
 

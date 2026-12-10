@@ -182,6 +182,8 @@ pub fn default_settings() -> Value {
 
 pub struct Data {
     dir: PathBuf,
+    /// Numéro de révision : augmente à chaque enregistrement (le site et l'appli voient ainsi qu'il y a du nouveau).
+    pub rev: u64,
     pub recipes: Vec<Recipe>,
     pub list: Vec<Item>,
     pub dishes: Vec<Dish>,
@@ -220,6 +222,7 @@ impl Data {
         }
         Data {
             dir: dir.to_path_buf(),
+            rev: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(1),
             recipes: read_json(&dir.join("recipes.json")).unwrap_or_default(),
             list: read_json(&dir.join("list.json")).unwrap_or_default(),
             dishes: read_json(&dir.join("dishes.json")).unwrap_or_default(),
@@ -234,7 +237,7 @@ impl Data {
         &self.dir
     }
 
-    fn save<T: Serialize>(&self, file: &str, v: &T) {
+    fn write_file<T: Serialize>(&self, file: &str, v: &T) {
         match serde_json::to_vec(v) {
             Ok(b) => {
                 if let Err(e) = write_atomic(&self.dir.join(file), &b) {
@@ -245,26 +248,33 @@ impl Data {
         }
     }
 
-    pub fn save_recipes(&self) {
-        self.save("recipes.json", &self.recipes)
+    pub fn save_recipes(&mut self) {
+        self.rev += 1;
+        self.write_file("recipes.json", &self.recipes)
     }
-    pub fn save_list(&self) {
-        self.save("list.json", &self.list)
+    pub fn save_list(&mut self) {
+        self.rev += 1;
+        self.write_file("list.json", &self.list)
     }
-    pub fn save_dishes(&self) {
-        self.save("dishes.json", &self.dishes)
+    pub fn save_dishes(&mut self) {
+        self.rev += 1;
+        self.write_file("dishes.json", &self.dishes)
     }
-    pub fn save_cookings(&self) {
-        self.save("cookings.json", &self.cookings)
+    pub fn save_cookings(&mut self) {
+        self.rev += 1;
+        self.write_file("cookings.json", &self.cookings)
     }
-    pub fn save_journal(&self) {
-        self.save("journal.json", &self.journal)
+    pub fn save_journal(&mut self) {
+        self.rev += 1;
+        self.write_file("journal.json", &self.journal)
     }
-    pub fn save_week(&self) {
-        self.save("week.json", &self.week)
+    pub fn save_week(&mut self) {
+        self.rev += 1;
+        self.write_file("week.json", &self.week)
     }
-    pub fn save_settings(&self) {
-        self.save("reglages.json", &self.settings)
+    pub fn save_settings(&mut self) {
+        self.rev += 1;
+        self.write_file("reglages.json", &self.settings)
     }
 
     pub fn photo_path(&self, file: &str) -> PathBuf {

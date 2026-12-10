@@ -131,6 +131,9 @@ public class SettingsActivity extends Screen {
                 });
             }
         });
+        if (Sync.configured(this)) addButton("Vérifier les mises à jour de l'appli", false, new View.OnClickListener() {
+            public void onClick(View v) { Update.check(SettingsActivity.this, true); }
+        });
         if (Sync.configured(this)) addButton("Délier le site", false, new View.OnClickListener() {
             public void onClick(View v) {
                 Secret.put(SettingsActivity.this, "");
@@ -140,7 +143,7 @@ public class SettingsActivity extends Screen {
                 build();
             }
         });
-        hint("Synchronisation automatique à l'ouverture de l'appli (au plus toutes les 10 minutes) et quand vous la quittez après un changement. Si une même chose a été modifiée des deux côtés, la version du téléphone l'emporte.");
+        hint("Mise à jour automatique dans les deux sens : vos changements partent et ceux du site arrivent en 15 secondes environ tant que l'appli est ouverte (et en la quittant). Si une même chose a été modifiée des deux côtés, la version du téléphone l'emporte.");
     }
 
     private String syncStatus() {

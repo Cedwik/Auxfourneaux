@@ -207,6 +207,7 @@ fn recipes_json(d: &Data) -> Value {
 
 pub fn everything(d: &Data) -> Value {
     json!({
+        "rev": d.rev,
         "recipes": recipes_json(d), "list": list_json(d), "dishes": d.dishes, "cookings": d.cookings,
         "journal": d.journal, "week": d.week, "settings": d.settings, "aisles": ideas::AISLES
     })
@@ -286,6 +287,7 @@ fn route(req: &Req, data: &Mutex<Data>) -> Result<Resp, Resp> {
     let c = seg(p, 4);
     Ok(match (m, a, b, c) {
         ("GET", "tout", None, _) => Resp::ok(everything(&lock(data))),
+        ("GET", "rev", None, _) => Resp::ok(json!({ "rev": lock(data).rev })),
         ("GET", "reference", None, _) => Resp::ok(reference::all()),
         ("GET", "convertir", None, _) => {
             let v: f64 = req.param("v").and_then(|x| x.replace(',', ".").parse().ok()).filter(|x: &f64| x.is_finite()).unwrap_or(0.0);

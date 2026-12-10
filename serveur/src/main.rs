@@ -5,6 +5,7 @@
 //! - FOURNEAUX_DATA (défaut /data), FOURNEAUX_WEB (défaut /app/web), FOURNEAUX_PORT (défaut 8450).
 //! - AF_BUILD, AF_APPLI, AF_DATE : numéro de construction, version de l'appli, date (fournis par GitHub Actions).
 
+mod accounts;
 mod api;
 mod backup;
 mod fetch;
@@ -35,15 +36,33 @@ const COOKIE: &str = "af_session";
 struct Version {
     build: i64,
     appli: String,
+    appli_code: i64,
     date: String,
     next: AtomicI64,
+}
+
+/// Session : date de création et compte (vide = entrée par le code d'accès, donc propriétaire).
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct Session {
+    c: i64,
+    #[serde(default)]
+    a: String,
+}
+
+/// Qui fait la requête (relu à chaque requête : un compte retiré ou rétrogradé l'est tout de suite).
+#[derive(Clone)]
+pub struct Who {
+    pub account: Option<accounts::Account>,
+    pub role: String,
+    pub phone: bool,
 }
 
 struct App {
     code_hash: [u8; 32],
     data: Mutex<Data>,
+    accounts: Mutex<accounts::Accounts>,
     web: PathBuf,
-    sessions: Mutex<HashMap<String, i64>>, // empreinte SHA-256 du jeton → date de création (ms)
+    sessions: Mutex<HashMap<String, Session>>, // empreinte SHA-256 du jeton → session
     tries: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     version: Version,
 }
@@ -66,30 +85,59 @@ impl App {
         lock(&self.data).dir().join("sessions.json")
     }
 
-    fn save_sessions(&self, s: &HashMap<String, i64>) {
+    fn save_sessions(&self, s: &HashMap<String, Session>) {
         if let Ok(b) = serde_json::to_vec(s) {
             let _ = store::write_atomic(&self.sessions_file(), &b);
         }
     }
 
-    fn new_session(&self) -> String {
+    fn new_session(&self, account: &str) -> String {
         let mut raw = [0u8; 32];
         getrandom::getrandom(&mut raw).expect("générateur aléatoire indisponible");
         let token = hex(&raw);
         let mut s = lock(&self.sessions);
         let now = api::now_ms();
-        s.retain(|_, t| now - *t < SESSION_DAYS * 86_400_000);
-        s.insert(hex(&sha(token.as_bytes())), now);
+        s.retain(|_, t| now - t.c < SESSION_DAYS * 86_400_000);
+        s.insert(hex(&sha(token.as_bytes())), Session { c: now, a: account.into() });
         self.save_sessions(&s);
         token
     }
 
-    fn session_ok(&self, token: &str) -> bool {
+    fn session(&self, token: &str) -> Option<Session> {
         if token.len() != 64 {
-            return false;
+            return None;
         }
         let s = lock(&self.sessions);
-        s.get(&hex(&sha(token.as_bytes()))).is_some_and(|t| api::now_ms() - *t < SESSION_DAYS * 86_400_000)
+        s.get(&hex(&sha(token.as_bytes()))).filter(|t| api::now_ms() - t.c < SESSION_DAYS * 86_400_000).cloned()
+    }
+
+    /// Relie la session en cours à un compte (le propriétaire entré par le code qui crée son compte).
+    fn bind_session(&self, token: &str, account: &str) {
+        let mut s = lock(&self.sessions);
+        if let Some(x) = s.get_mut(&hex(&sha(token.as_bytes()))) {
+            x.a = account.into();
+        }
+        self.save_sessions(&s);
+    }
+
+    /// Ferme les sessions d'un compte, sauf éventuellement celle en cours.
+    fn end_sessions_of(&self, account: &str, keep: &str) {
+        let keep = hex(&sha(keep.as_bytes()));
+        let mut s = lock(&self.sessions);
+        s.retain(|k, v| v.a != account || *k == keep);
+        self.save_sessions(&s);
+    }
+
+    fn who(&self, token: &str, phone: bool) -> Option<Who> {
+        if phone {
+            return Some(Who { account: None, role: accounts::OWNER.into(), phone: true });
+        }
+        let sess = self.session(token)?;
+        if sess.a.is_empty() {
+            return Some(Who { account: None, role: accounts::OWNER.into(), phone: false });
+        }
+        let acc = lock(&self.accounts).get(&sess.a).cloned()?; // compte retiré : session morte
+        Some(Who { role: acc.role.clone(), account: Some(acc), phone: false })
     }
 
     fn end_session(&self, token: &str) {
@@ -231,15 +279,24 @@ fn photo(app: &App, name: &str) -> Resp {
     }
 }
 
-fn etat(app: &App, connected: bool) -> Value {
+fn etat(app: &App, who: Option<&Who>) -> Value {
     let v = &app.version;
     json!({
-        "connecte": connected,
+        "connecte": who.is_some(),
         "version": v.build,
         "appli": v.appli,
+        "appliCode": v.appli_code,
         "maj": v.date,
         "suivante": v.next.load(Ordering::Relaxed)
     })
+}
+
+fn me(who: &Who, app: &App) -> Value {
+    let owner_account = lock(&app.accounts).owners() > 0;
+    match &who.account {
+        Some(a) => json!({ "id": a.id, "name": a.name, "role": a.role, "photo": a.photo, "account": true }),
+        None => json!({ "id": "", "name": "Propriétaire", "role": who.role, "photo": false, "account": false, "ownerAccountExists": owner_account }),
+    }
 }
 
 fn body_limit(path: &str) -> u64 {
@@ -247,11 +304,200 @@ fn body_limit(path: &str) -> u64 {
         210 * 1024 * 1024
     } else if path == "/api/synchro" {
         30 * 1024 * 1024
-    } else if path.starts_with("/api/photo/") || path.starts_with("/api/photo-fichier/") {
+    } else if path.starts_with("/api/photo/") || path.starts_with("/api/photo-fichier/") || path == "/api/moi/photo" {
         fetch::IMAGE_MAX + 1
     } else {
         2 * 1024 * 1024
     }
+}
+
+fn session_cookie(r: &mut Resp, token: &str) {
+    r.extra.push(("Set-Cookie".into(), format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}", SESSION_DAYS * 86400)));
+}
+
+fn field(v: &Value, k: &str) -> String {
+    v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
+}
+
+/// Adresses du compte (connecté). None si l'adresse n'est pas l'une d'elles.
+fn account_route(app: &App, who: &Who, token: &str, method: &str, path: &str, body: &[u8]) -> Option<Resp> {
+    let v: Value = serde_json::from_slice(body).unwrap_or(json!({}));
+    let now = api::now_ms();
+    let owner = who.role == accounts::OWNER;
+    let my_id = who.account.as_ref().map(|a| a.id.clone()).unwrap_or_default();
+    Some(match (method, path) {
+        ("GET", "/api/moi") => Resp::ok(me(who, app)),
+        // le propriétaire entré par le code crée son compte (nom + mot de passe)
+        ("POST", "/api/moi/creer") => {
+            if who.account.is_some() || who.phone || !owner {
+                return Some(Resp::err(400, "Vous avez déjà un compte."));
+            }
+            let mut acc = lock(&app.accounts);
+            match acc.create(&field(&v, "nom"), &field(&v, "mdp"), accounts::OWNER, now) {
+                Ok(a) => {
+                    drop(acc);
+                    app.bind_session(token, &a.id);
+                    Resp::ok(json!({ "ok": true }))
+                }
+                Err(e) => Resp::err(400, e),
+            }
+        }
+        ("PUT", "/api/moi") => {
+            let Some(a) = &who.account else { return Some(Resp::err(400, "Créez d'abord votre compte.")) };
+            let mut acc = lock(&app.accounts);
+            let new_name = field(&v, "nom");
+            let new_pw = field(&v, "mdp");
+            if !new_pw.is_empty() && !accounts::check_password(&field(&v, "actuel"), &a.hash) {
+                return Some(Resp::err(400, "Mot de passe actuel incorrect."));
+            }
+            if !new_name.is_empty() {
+                let n = match accounts::clean_name(&new_name) {
+                    Ok(n) => n,
+                    Err(e) => return Some(Resp::err(400, e)),
+                };
+                if acc.by_name(&n).is_some_and(|x| x.id != a.id) {
+                    return Some(Resp::err(400, "Ce nom est déjà pris."));
+                }
+                if let Some(x) = acc.list.iter_mut().find(|x| x.id == a.id) {
+                    x.name = n;
+                }
+            }
+            if !new_pw.is_empty() {
+                if let Err(e) = accounts::check_new_password(&new_pw) {
+                    return Some(Resp::err(400, e));
+                }
+                if let Some(x) = acc.list.iter_mut().find(|x| x.id == a.id) {
+                    x.hash = accounts::hash_password(&new_pw);
+                }
+            }
+            acc.save();
+            drop(acc);
+            if !new_pw.is_empty() {
+                app.end_sessions_of(&a.id, token); // les autres appareils devront se reconnecter
+            }
+            Resp::ok(me(&app.who(token, false).unwrap_or(who.clone()), app))
+        }
+        ("DELETE", "/api/moi") => {
+            let Some(a) = &who.account else { return Some(Resp::err(400, "Pas de compte à supprimer.")) };
+            let mut acc = lock(&app.accounts);
+            if !accounts::check_password(&field(&v, "mdp"), &a.hash) {
+                return Some(Resp::err(400, "Mot de passe incorrect."));
+            }
+            if a.role == accounts::OWNER && acc.owners() <= 1 && acc.list.len() > 1 {
+                return Some(Resp::err(400, "Vous êtes le seul propriétaire : donnez d'abord ce rôle à quelqu'un d'autre."));
+            }
+            let _ = std::fs::remove_file(acc.photo_path(&a.id));
+            acc.list.retain(|x| x.id != a.id);
+            acc.save();
+            drop(acc);
+            app.end_sessions_of(&a.id, "");
+            let mut r = Resp::ok(json!({ "ok": true }));
+            r.extra.push(("Set-Cookie".into(), format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")));
+            r
+        }
+        ("PUT", "/api/moi/photo") => {
+            let Some(a) = &who.account else { return Some(Resp::err(400, "Créez d'abord votre compte.")) };
+            if fetch::image_ext(body).is_none() || body.len() as u64 > fetch::IMAGE_MAX {
+                return Some(Resp::err(400, "Ce fichier n'est pas une photo (JPEG, PNG, WebP ou GIF, 8 Mo au plus)."));
+            }
+            let mut acc = lock(&app.accounts);
+            if std::fs::write(acc.photo_path(&a.id), body).is_err() {
+                return Some(Resp::err(500, "Enregistrement impossible."));
+            }
+            if let Some(x) = acc.list.iter_mut().find(|x| x.id == a.id) {
+                x.photo = true;
+            }
+            acc.save();
+            drop(acc);
+            Resp::ok(me(&app.who(token, false).unwrap_or(who.clone()), app))
+        }
+        ("DELETE", "/api/moi/photo") => {
+            let Some(a) = &who.account else { return Some(Resp::err(400, "Pas de compte.")) };
+            let mut acc = lock(&app.accounts);
+            let _ = std::fs::remove_file(acc.photo_path(&a.id));
+            if let Some(x) = acc.list.iter_mut().find(|x| x.id == a.id) {
+                x.photo = false;
+            }
+            acc.save();
+            drop(acc);
+            Resp::ok(me(&app.who(token, false).unwrap_or(who.clone()), app))
+        }
+        (_, p) if p == "/api/comptes" || p.starts_with("/api/comptes/") || p == "/api/invitations" || p.starts_with("/api/invitations/") => {
+            if !owner {
+                return Some(Resp::err(403, "Réservé au propriétaire."));
+            }
+            let mut acc = lock(&app.accounts);
+            let id = p.rsplit('/').next().unwrap_or("").to_string();
+            match (method, p.starts_with("/api/comptes")) {
+                ("GET", true) => Resp::ok(json!({ "comptes": acc.list.iter().map(|a| json!({"id": a.id, "name": a.name, "role": a.role, "photo": a.photo, "created": a.created, "moi": a.id == my_id})).collect::<Vec<_>>() })),
+                ("PUT", true) => {
+                    let role = field(&v, "role");
+                    if !accounts::valid_role(&role) {
+                        return Some(Resp::err(400, "Rôle inconnu."));
+                    }
+                    let Some(cur) = acc.get(&id).cloned() else { return Some(Resp::err(404, "Compte introuvable.")) };
+                    if cur.role == accounts::OWNER && role != accounts::OWNER && acc.owners() <= 1 {
+                        return Some(Resp::err(400, "Il faut garder au moins un propriétaire."));
+                    }
+                    if let Some(x) = acc.list.iter_mut().find(|x| x.id == id) {
+                        x.role = role;
+                    }
+                    acc.save();
+                    Resp::ok(json!({ "ok": true }))
+                }
+                ("DELETE", true) => {
+                    if id == my_id {
+                        return Some(Resp::err(400, "Pour supprimer votre propre compte, passez par « Supprimer mon compte »."));
+                    }
+                    let Some(cur) = acc.get(&id).cloned() else { return Some(Resp::err(404, "Compte introuvable.")) };
+                    if cur.role == accounts::OWNER && acc.owners() <= 1 {
+                        return Some(Resp::err(400, "Il faut garder au moins un propriétaire."));
+                    }
+                    let _ = std::fs::remove_file(acc.photo_path(&id));
+                    acc.list.retain(|x| x.id != id);
+                    acc.save();
+                    drop(acc);
+                    app.end_sessions_of(&id, "");
+                    Resp::ok(json!({ "ok": true }))
+                }
+                ("GET", false) => {
+                    acc.invites.retain(|i| i.expires > now);
+                    Resp::ok(json!({ "invitations": acc.invites.iter().map(|i| json!({"id": &i.hash[..16], "role": i.role, "expires": i.expires})).collect::<Vec<_>>() }))
+                }
+                ("POST", false) => match acc.invite(&field(&v, "role"), now) {
+                    Ok(t) => Resp::ok(json!({ "jeton": t })),
+                    Err(e) => Resp::err(400, e),
+                },
+                ("DELETE", false) => {
+                    acc.invites.retain(|i| !i.hash.starts_with(&id) || id.len() != 16);
+                    acc.save();
+                    Resp::ok(json!({ "ok": true }))
+                }
+                _ => Resp::err(404, "Adresse inconnue."),
+            }
+        }
+        ("GET", p) if p.starts_with("/api/photo-compte/") => {
+            let id = &p[18..];
+            let acc = lock(&app.accounts);
+            if acc.get(id).is_none() {
+                return Some(Resp::err(404, "Introuvable."));
+            }
+            match std::fs::read(acc.photo_path(id)) {
+                Ok(b) => {
+                    let ct = match fetch::image_ext(&b) {
+                        Some("png") => "image/png",
+                        Some("webp") => "image/webp",
+                        Some("gif") => "image/gif",
+                        Some(_) => "image/jpeg",
+                        None => return Some(Resp::err(404, "Introuvable.")),
+                    };
+                    Resp { status: 200, ctype: ct, body: b, extra: vec![] }
+                }
+                Err(_) => Resp::err(404, "Introuvable."),
+            }
+        }
+        _ => return None,
+    })
 }
 
 fn serve(app: &App, mut rq: tiny_http::Request) {
@@ -263,7 +509,7 @@ fn serve(app: &App, mut rq: tiny_http::Request) {
     let ip = rq.remote_addr().map(|a| a.ip()).unwrap_or(IpAddr::from([0, 0, 0, 0]));
 
     let token = cookie(&rq, COOKIE).unwrap_or_default();
-    // Le téléphone (synchronisation à venir) s'identifie par le code dans un en-tête.
+    // Le téléphone s'identifie par le code dans un en-tête.
     let phone_code = header(&rq, "X-Fourneaux-Code").map(|c| c.to_string());
     if phone_code.is_some() && app.locked_out(ip) {
         return send(rq, Resp::err(429, "Trop d'essais. Réessayez dans 15 minutes."));
@@ -272,10 +518,10 @@ fn serve(app: &App, mut rq: tiny_http::Request) {
     if phone_code.is_some() && !phone {
         app.failed(ip); // un mauvais code par l'en-tête compte comme un mauvais code à la connexion
     }
-    let connected = phone || app.session_ok(&token);
+    let who = app.who(&token, phone);
 
     // Fichiers du site (sans données)
-    if method == "GET" && !path.starts_with("/api/") && !path.starts_with("/photos/") {
+    if method == "GET" && !path.starts_with("/api/") && !path.starts_with("/photos/") && !path.starts_with("/telecharger/") {
         let name = if path == "/" { "index.html" } else { path.trim_start_matches('/') };
         return send(rq, static_file(app, name));
     }
@@ -289,26 +535,31 @@ fn serve(app: &App, mut rq: tiny_http::Request) {
     if rq.as_reader().take(limit + 1).read_to_end(&mut body).is_err() || body.len() as u64 > limit {
         return send(rq, Resp::err(413, "Envoi trop gros."));
     }
+    let now = api::now_ms();
 
     match (method.as_str(), path.as_str()) {
-        ("GET", "/api/etat") => return send(rq, Resp::ok(etat(app, connected))),
+        ("GET", "/api/etat") => return send(rq, Resp::ok(etat(app, who.as_ref()))),
         ("POST", "/api/connexion") => {
             if app.locked_out(ip) {
                 return send(rq, Resp::err(429, "Trop d'essais. Réessayez dans 15 minutes."));
             }
-            let code = serde_json::from_slice::<Value>(&body).ok().and_then(|v| v.get("code").and_then(|c| c.as_str()).map(String::from)).unwrap_or_default();
-            if code.is_empty() || !same(&sha(code.trim().as_bytes()), &app.code_hash) {
+            let v = serde_json::from_slice::<Value>(&body).unwrap_or(json!({}));
+            let code = field(&v, "code");
+            let account = if !code.is_empty() {
+                same(&sha(code.trim().as_bytes()), &app.code_hash).then(String::new)
+            } else {
+                let acc = lock(&app.accounts);
+                acc.login(&field(&v, "nom"), &field(&v, "mdp")).map(|a| a.id)
+            };
+            let Some(account) = account else {
                 app.failed(ip);
                 std::thread::sleep(Duration::from_millis(600));
-                return send(rq, Resp::err(401, "Code incorrect."));
-            }
+                return send(rq, Resp::err(401, if code.is_empty() { "Nom ou mot de passe incorrect." } else { "Code incorrect." }));
+            };
             lock(&app.tries).remove(&ip);
-            let t = app.new_session();
+            let t = app.new_session(&account);
             let mut r = Resp::ok(json!({ "ok": true }));
-            r.extra.push((
-                "Set-Cookie".into(),
-                format!("{COOKIE}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}", SESSION_DAYS * 86400),
-            ));
+            session_cookie(&mut r, &t);
             return send(rq, r);
         }
         ("POST", "/api/deconnexion") => {
@@ -317,12 +568,47 @@ fn serve(app: &App, mut rq: tiny_http::Request) {
             r.extra.push(("Set-Cookie".into(), format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")));
             return send(rq, r);
         }
+        // Invitation : vérifier le lien, puis créer son compte (sans être connecté)
+        ("GET", "/api/invitation") => {
+            let t = api::url_decode(query.split('&').find_map(|kv| kv.strip_prefix("jeton=")).unwrap_or(""));
+            let acc = lock(&app.accounts);
+            return send(rq, match acc.find_invite(&t, now) {
+                Some(i) => Resp::ok(json!({ "valide": true, "role": i.role })),
+                None => Resp::err(404, "Invitation inconnue, déjà utilisée ou expirée."),
+            });
+        }
+        ("POST", "/api/inscription") => {
+            if app.locked_out(ip) {
+                return send(rq, Resp::err(429, "Trop d'essais. Réessayez dans 15 minutes."));
+            }
+            if header(&rq, "X-Fourneaux").is_none() {
+                return send(rq, Resp::err(403, "Requête refusée."));
+            }
+            let v = serde_json::from_slice::<Value>(&body).unwrap_or(json!({}));
+            let mut acc = lock(&app.accounts);
+            let res = acc.join(&field(&v, "jeton"), &field(&v, "nom"), &field(&v, "mdp"), now);
+            drop(acc);
+            return send(rq, match res {
+                Ok(a) => {
+                    let t = app.new_session(&a.id);
+                    let mut r = Resp::ok(json!({ "ok": true }));
+                    session_cookie(&mut r, &t);
+                    r
+                }
+                Err(e) => {
+                    if e.starts_with("Invitation") {
+                        app.failed(ip); // on ne devine pas un jeton à l'aveugle
+                    }
+                    Resp::err(400, e)
+                }
+            });
+        }
         _ => {}
     }
 
-    if !connected {
+    let Some(who) = who else {
         return send(rq, Resp::err(401, "Connexion nécessaire."));
-    }
+    };
     // Protection contre les requêtes venues d'un autre site : un en-tête que seul notre script envoie.
     if method != "GET" && !phone && header(&rq, "X-Fourneaux").is_none() {
         return send(rq, Resp::err(403, "Requête refusée."));
@@ -330,11 +616,36 @@ fn serve(app: &App, mut rq: tiny_http::Request) {
     if method == "GET" && path.starts_with("/photos/") {
         return send(rq, photo(app, &path[8..]));
     }
+    if method == "GET" && path == "/telecharger/Aux-Fourneaux.apk" {
+        return send(rq, apk(app));
+    }
+    if let Some(r) = account_route(app, &who, &token, &method, &path, &body) {
+        return send(rq, r);
+    }
     if !path.starts_with("/api/") {
         return send(rq, Resp::err(404, "Introuvable."));
     }
+    // Un compte « peut seulement regarder » ne modifie rien (le choix du thème de l'appareil reste local au navigateur).
+    // (le tirage au sort ne modifie rien : permis)
+    if who.role == accounts::READER && method != "GET" && path != "/api/plats/tirage" {
+        return send(rq, Resp::err(403, "Votre compte peut seulement regarder."));
+    }
     let req = Req { method: &method, path: &path, query: &query, body: &body };
     send(rq, api::handle(&req, &app.data));
+}
+
+/// L'appli Android du moment (copiée dans l'image par GitHub Actions), pour la mise à jour automatique.
+fn apk(app: &App) -> Resp {
+    let path = std::env::var("FOURNEAUX_APK").unwrap_or_else(|_| "/app/apk/Aux-Fourneaux.apk".into());
+    match std::fs::read(path) {
+        Ok(b) => Resp {
+            status: 200,
+            ctype: "application/vnd.android.package-archive",
+            body: b,
+            extra: vec![("Content-Disposition".into(), format!("attachment; filename=\"Aux-Fourneaux-{}.apk\"", html_attr(&app.version.appli)))],
+        },
+        Err(_) => Resp::err(404, "Pas d'appli sur ce serveur."),
+    }
 }
 
 /// Version suivante : dernier numéro de construction sur GitHub Actions (dépôt public), toutes les 5 minutes.
@@ -378,16 +689,31 @@ fn main() {
     let web = PathBuf::from(std::env::var("FOURNEAUX_WEB").unwrap_or_else(|_| "/app/web".into()));
     let port: u16 = std::env::var("FOURNEAUX_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8450);
     let data = Data::load(&data_dir);
-    let sessions: HashMap<String, i64> = std::fs::read(data_dir.join("sessions.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // anciennes sessions (date seule) lues comme des sessions du propriétaire
+    let sessions: HashMap<String, Session> = std::fs::read(data_dir.join("sessions.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<HashMap<String, Value>>(&b).ok())
+        .map(|m| {
+            m.into_iter()
+                .filter_map(|(k, v)| match v {
+                    Value::Number(n) => Some((k, Session { c: n.as_i64()?, a: String::new() })),
+                    other => serde_json::from_value(other).ok().map(|s| (k, s)),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let accounts = accounts::Accounts::load(&data_dir);
     let app = Arc::new(App {
         code_hash: sha(code.trim().as_bytes()),
         data: Mutex::new(data),
+        accounts: Mutex::new(accounts),
         web,
         sessions: Mutex::new(sessions),
         tries: Mutex::new(HashMap::new()),
         version: Version {
             build: std::env::var("AF_BUILD").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
             appli: std::env::var("AF_APPLI").unwrap_or_default(),
+            appli_code: std::env::var("AF_APPLI_CODE").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
             date: std::env::var("AF_DATE").unwrap_or_default(),
             next: AtomicI64::new(0),
         },

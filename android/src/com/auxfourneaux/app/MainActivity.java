@@ -155,10 +155,21 @@ public class MainActivity extends Activity {
         super.onResume();
         if (Opts.stamp(this) != optStamp) { recreate(); return; } // une option a changé dans Paramètres
         render(); // relit aussi la liste, qui a pu être modifiée depuis le widget
-        Sync.auto(this, false, new Sync.Done() {
-            public void done(boolean ok, boolean changed, String message) { if (changed && !isFinishing()) render(); }
-        });
+        syncTick.run();
+        Update.check(this, false); // nouvelle version de l'appli sur le Zima ?
     }
+
+    // Mise à jour automatique avec le site : tout de suite si on a changé quelque chose, sinon toutes les 15 s si le site a bougé.
+    private final Sync.Done syncDone = new Sync.Done() {
+        public void done(boolean ok, boolean changed, String message) { if (changed && !isFinishing()) render(); }
+    };
+    private final Runnable syncTick = new Runnable() {
+        public void run() {
+            Sync.auto(MainActivity.this, false, syncDone);
+            tick.removeCallbacks(this);
+            tick.postDelayed(this, 15000);
+        }
+    };
 
     private void render() {
         if (tab < 0 || tab > 3) tab = 0;
@@ -227,6 +238,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         tick.removeCallbacks(tickRun);
+        tick.removeCallbacks(syncTick);
         Sync.auto(this, true, null); // envoie au site ce qui a changé
         super.onPause();
     }
