@@ -7,7 +7,7 @@ services:
     container_name: auxfourneaux
     restart: unless-stopped
     ports:
-      - "18450:8450"
+      - "18455:8450"
     environment:
       FOURNEAUX_CODE: "CHANGEZ-MOI"
       TZ: Europe/Brussels
@@ -52,6 +52,6 @@ x-casaos:
   description:
     fr_FR: Le site de l'appli Aux Fourneaux, joignable par Tailscale.
     en_US: Website of the Aux Fourneaux app, reached through Tailscale.
-  port_map: "18450"
+  port_map: "18455"
   scheme: http
   index: /

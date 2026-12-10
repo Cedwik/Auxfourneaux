@@ -17,7 +17,7 @@ Site web et application sur la cuisine : recettes, repas tiré au sort, liste de
 1. GitHub construit l'image `ghcr.io/cedwik/auxfourneaux:latest` à chaque envoi sur `main` (onglet **Actions**).
 2. La première fois seulement : rendre le **paquet** public (Profil > Packages > auxfourneaux > Package settings > Change visibility). Le dépôt, lui, est déjà public.
 3. Sur ZimaOS : App Store > Installer une application personnalisée > importer `zimaos-app.yaml`, puis remplacer `CHANGEZ-MOI` par un code d'au moins 8 caractères.
-4. Ouvrir `http://<nom-du-zima-dans-tailscale>:18450` et entrer le code.
+4. Ouvrir `http://<nom-du-zima-dans-tailscale>:18455` et entrer le code.
 
 Le site n'est pas fait pour être ouvert sur Internet : on y accède par Tailscale. Les mises à jour arrivent toutes seules par Watchtower.
 
