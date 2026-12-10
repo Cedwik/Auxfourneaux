@@ -125,6 +125,7 @@ async function saveSettings(patch) {
   const j = await api('PUT', '/api/reglages', patch);
   S.data.settings = j.settings;
   applyTheme();
+  if (P.draft) applyPalette(P.draft);
 }
 
 // ---------- Quantités (affichage, comme l'appli) ----------
@@ -1401,50 +1402,74 @@ function viewSettings(sec) {
   return shell(h('div', {}, h('h1', { class: 'title', text: 'Réglages' }), h('div', { class: 'settings' }, nav, body)), { label: 'Réglages', back: '#/' });
 }
 
+// Couleurs en cours de réglage : appliquées en direct à tout le site tant qu'on reste sur la page Apparence.
+const P = { draft: null, editing: null };
+const samePalette = (a, b) => !!a && !!b && COLOR_ROLES.every(([k]) => (a[k] || '').toUpperCase() === (b[k] || '').toUpperCase());
+
 function appearance() {
   const st = settings();
-  const draft = { ...(st.colors || currentPalette()) };
+  if (!P.draft) P.draft = { ...(st.theme === 'perso' && st.colors ? st.colors : currentPalette()) };
+  const draft = P.draft;
+  const saved = st.palettes || [];
+  const changed = !samePalette(draft, currentPalette());
   const out = [h('h2', { style: 'font-size:20px;margin-bottom:8px', text: 'Apparence' })];
   out.push(h('div', { class: 'seg', role: 'group', 'aria-label': 'Thème' }, [['auto', 'Comme l\'appareil'], ['clair', 'Clair'], ['sombre', 'Sombre'], ['perso', 'Mes couleurs']].map(([k, l]) =>
-    h('button', { class: st.theme === k ? 'on' : '', type: 'button', 'aria-pressed': String(st.theme === k), onclick: () => act(() => saveSettings(k === 'perso' ? { theme: k, colors: st.colors || draft } : { theme: k })) }, l))));
-  const preview = h('div', { class: 'preview' });
-  const drawPreview = () => {
-    preview.style.background = draft.bg; preview.style.borderColor = draft.line; preview.style.color = draft.txt;
-    preview.replaceChildren(
-      h('div', { style: `font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${draft.acc}`, text: 'Aperçu' }),
-      h('div', { style: `background:${draft.card};border-radius:14px;padding:12px;margin-top:8px;border:1px solid ${draft.line}` },
-        h('div', { style: 'font-weight:800;font-size:20px', text: 'Spaghetti bolognaise' }),
-        h('div', { style: `color:${draft.sub};font-size:14px`, text: '45 min · Plats' }),
-        h('div', { style: 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap' },
-          h('span', { style: `background:${draft.acc};color:${draft.onAcc};border-radius:12px;padding:10px 14px;font-weight:650`, text: 'Aux fourneaux' }),
-          h('span', { style: `border:2px solid ${draft.acc};color:${draft.acc};border-radius:12px;padding:8px 14px;font-weight:650`, text: 'Voir la recette' }),
-          h('span', { style: `background:${draft.accLight};color:${draft.acc};border-radius:999px;padding:0 12px;font-size:13px;font-weight:600;display:inline-flex;align-items:center`, text: '#rapide' }))));
+    h('button', { class: st.theme === k ? 'on' : '', type: 'button', 'aria-pressed': String(st.theme === k), onclick: () => { P.draft = null; P.editing = null; act(() => saveSettings(k === 'perso' ? { theme: k, colors: st.colors || draft } : { theme: k })); } }, l))));
+
+  const status = h('p', { class: 'hint', role: 'status' });
+  const drawStatus = () => {
+    const live = !samePalette(draft, currentPalette());
+    status.textContent = live ? 'Aperçu en direct sur tout le site. « Appliquer » pour garder ces couleurs, sinon elles disparaissent en quittant la page.'
+      : P.editing ? 'Vous modifiez « ' + P.editing + ' ».' : 'Bougez une couleur : tout le site change en direct.';
   };
+  const live = () => { applyPalette(draft); drawStatus(); };
   const rows = COLOR_ROLES.map(([k, l]) => {
     const pick = h('input', { type: 'color', value: draft[k].slice(0, 7), 'aria-label': l });
     const hex = h('input', { type: 'text', value: draft[k], maxlength: 9, 'aria-label': l + ' (code #)', spellcheck: 'false' });
-    pick.addEventListener('input', () => { draft[k] = pick.value.toUpperCase(); hex.value = draft[k]; drawPreview(); });
-    hex.addEventListener('input', () => { if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex.value)) { draft[k] = hex.value.toUpperCase(); pick.value = draft[k].slice(0, 7); drawPreview(); } });
+    pick.addEventListener('input', () => { draft[k] = pick.value.toUpperCase() + (draft[k].length === 9 ? draft[k].slice(7) : ''); hex.value = draft[k]; live(); });
+    hex.addEventListener('input', () => { if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex.value)) { draft[k] = hex.value.toUpperCase(); pick.value = draft[k].slice(0, 7); live(); } });
     return h('div', { class: 'color-row' }, pick, h('div', { class: 'grow', text: l }), hex);
   });
-  drawPreview();
-  out.push(h('div', { class: 'section' }, h('h2', { text: 'Mes couleurs' })), preview, h('div', { style: 'margin-top:8px' }, rows),
+  const setDraft = (colors, editing) => { P.draft = { ...colors }; P.editing = editing; render(); applyPalette(P.draft); };
+  applyPalette(draft);
+  drawStatus();
+
+  const saveAs = () => dialog('Enregistrer ces couleurs', close => {
+    const name = h('input', { type: 'text', maxlength: 40, placeholder: 'Ex. : Cuisine du dimanche', value: '' });
+    const err = h('p', { class: 'err', role: 'alert' });
+    return h('form', { onsubmit: e => {
+      e.preventDefault(); const n = name.value.trim(); if (!n) { err.textContent = 'Donnez un nom.'; return; }
+      const exists = saved.some(p => p.name.toLowerCase() === n.toLowerCase());
+      if (!exists && saved.length >= 30) { err.textContent = '30 configurations au plus : supprimez-en une.'; return; }
+      close();
+      act(() => saveSettings({ palettes: [...saved.filter(p => p.name.toLowerCase() !== n.toLowerCase()), { name: n, colors: { ...draft } }] }), () => { P.editing = n; toast(exists ? '« ' + n + ' » remplacée.' : '« ' + n + ' » enregistrée.'); });
+    } }, field('Nom de la configuration', name), err,
+    h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Annuler'), h('button', { class: 'btn primary', type: 'submit' }, 'Enregistrer')));
+  });
+  const update = () => act(() => saveSettings({ palettes: saved.map(p => p.name === P.editing ? { name: p.name, colors: { ...draft } } : p) }), () => toast('« ' + P.editing + ' » mise à jour.'));
+
+  out.push(h('div', { class: 'section' }, h('h2', { text: 'Mes couleurs' })), status, h('div', {}, rows),
     h('div', { class: 'btn-col', style: 'margin-top:12px' },
-      h('button', { class: 'btn primary block', type: 'button', onclick: () => act(() => saveSettings({ theme: 'perso', colors: draft }), () => toast('Couleurs appliquées.')) }, 'Appliquer'),
-      h('button', { class: 'btn block', type: 'button', onclick: () => dialog('Enregistrer ces couleurs', close => {
-        const name = h('input', { type: 'text', maxlength: 40, placeholder: 'Ex. : Cuisine du dimanche' });
-        return h('form', { onsubmit: e => { e.preventDefault(); const n = name.value.trim(); if (!n) return; close();
-          act(() => saveSettings({ palettes: [...(settings().palettes || []).filter(p => p.name !== n), { name: n, colors: draft }] }), () => toast('Couleurs enregistrées.')); } },
-        field('Nom', name), h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Annuler'), h('button', { class: 'btn primary', type: 'submit' }, 'Enregistrer')));
-      }) }, 'Enregistrer'),
-      h('button', { class: 'btn ghost block', type: 'button', onclick: () => { Object.assign(draft, PALETTES.clair); rows.forEach((r, i) => { const k = COLOR_ROLES[i][0]; r.querySelector('[type=color]').value = draft[k]; r.querySelector('[type=text]').value = draft[k]; }); drawPreview(); } }, 'Repartir des couleurs de base')));
-  const saved = settings().palettes || [];
-  if (saved.length) {
-    out.push(h('div', { class: 'section' }, h('h2', { text: 'Enregistrées' })), ...saved.map(p => h('div', { class: 'list-row', style: 'cursor:default' },
+      h('button', { class: 'btn primary block', type: 'button', onclick: () => act(() => saveSettings({ theme: 'perso', colors: { ...draft } }), () => toast('Couleurs appliquées.')) }, 'Appliquer'),
+      P.editing && saved.some(p => p.name === P.editing)
+        ? h('div', { class: 'btn-row' }, h('button', { class: 'btn', type: 'button', onclick: update }, 'Mettre à jour « ' + P.editing + ' »'), h('button', { class: 'btn', type: 'button', onclick: saveAs }, 'Enregistrer sous…'))
+        : h('button', { class: 'btn block', type: 'button', onclick: saveAs }, 'Enregistrer comme nouvelle configuration'),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn ghost', type: 'button', disabled: !changed, onclick: () => setDraft(currentPalette(), P.editing) }, 'Annuler les changements'),
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => setDraft(PALETTES.clair, null) }, 'Couleurs de base'),
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => setDraft(PALETTES.sombre, null) }, 'Base sombre'))));
+
+  out.push(h('div', { class: 'section' }, h('h2', { text: 'Mes configurations' + (saved.length ? ' (' + saved.length + ')' : '') })));
+  if (!saved.length) out.push(h('p', { class: 'hint', text: 'Aucune pour l\'instant. Réglez des couleurs puis « Enregistrer comme nouvelle configuration » : vous pouvez en garder plusieurs et passer de l\'une à l\'autre.' }));
+  for (const p of saved) {
+    const used = st.theme === 'perso' && samePalette(p.colors, st.colors);
+    out.push(h('div', { class: 'list-row', style: 'cursor:default;flex-wrap:wrap' + (P.editing === p.name ? ';outline:2px solid var(--acc)' : '') },
       h('span', { class: 'swatches' }, ['bg', 'card', 'acc', 'accLight', 'txt'].map(k => h('i', { style: 'background:' + p.colors[k] }))),
-      h('div', { class: 'grow t', text: p.name }),
-      h('button', { class: 'btn', type: 'button', onclick: () => act(() => saveSettings({ theme: 'perso', colors: p.colors }), () => toast('« ' + p.name + ' » appliqué.')) }, 'Appliquer'),
-      iconBtn('close', 'Supprimer ' + p.name, () => confirmBox('Supprimer « ' + p.name + ' » ?', 'Supprimer', () => act(() => saveSettings({ palettes: saved.filter(x => x !== p) })))))));
+      h('div', { class: 'grow' }, h('div', { class: 't', text: p.name }), used ? h('div', { class: 's', text: 'Utilisée en ce moment' }) : null),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn' + (used ? '' : ' primary'), type: 'button', disabled: used, onclick: () => { P.draft = null; P.editing = p.name; act(() => saveSettings({ theme: 'perso', colors: p.colors }), () => toast('« ' + p.name + ' » appliquée.')); } }, used ? 'Utilisée' : 'Utiliser'),
+        iconBtn('edit', 'Modifier ' + p.name, () => setDraft(p.colors, p.name)),
+        iconBtn('close', 'Supprimer ' + p.name, () => confirmBox('Supprimer « ' + p.name + ' » ?', 'Supprimer', () => act(() => saveSettings({ palettes: saved.filter(x => x !== p) }), () => { if (P.editing === p.name) P.editing = null; }))))));
   }
   return out;
 }
@@ -1470,6 +1495,7 @@ let lastHash = null;
 function render() {
   if (!S.data) return;
   const { parts, q } = route();
+  if (P.draft && !(parts[0] === 'reglages' && parts[1] === 'apparence')) { P.draft = null; P.editing = null; applyTheme(); }
   let v;
   switch (parts[0]) {
     case 'recettes': v = viewRecipes(); break;
