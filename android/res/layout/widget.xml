@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/widget_bg"
+    android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+    <LinearLayout android:id="@+id/whead" android:layout_width="match_parent" android:layout_height="40dp"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:text="@string/widget_title" android:textSize="17sp" android:textStyle="bold"
+            android:textColor="#1F4D3A" android:includeFontPadding="false" />
+        <TextView android:id="@+id/wcount" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textSize="13sp" android:textColor="#8A7D72" android:includeFontPadding="false" />
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <ListView android:id="@+id/wlist" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:divider="#E8DED3" android:dividerHeight="1dp" />
+        <TextView android:id="@+id/wempty" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center" android:text="@string/widget_empty" android:textSize="14sp"
+            android:textColor="#8A7D72" />
+    </FrameLayout>
+</LinearLayout>

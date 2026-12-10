@@ -1,0 +1,57 @@
+# Aux Fourneaux : à installer sur ZimaOS (App Store > Installer une application personnalisée > Importer).
+# Avant d'installer : remplacer CHANGEZ-MOI par un code d'accès d'au moins 8 caractères.
+name: auxfourneaux
+services:
+  auxfourneaux:
+    image: ghcr.io/cedwik/auxfourneaux:latest
+    container_name: auxfourneaux
+    restart: unless-stopped
+    ports:
+      - "18450:8450"
+    environment:
+      FOURNEAUX_CODE: "CHANGEZ-MOI"
+      TZ: Europe/Brussels
+    volumes:
+      - /DATA/AppData/auxfourneaux:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    x-casaos:
+      ports:
+        - container: "8450"
+          description:
+            fr_FR: Site Aux Fourneaux
+            en_US: Aux Fourneaux website
+      envs:
+        - container: FOURNEAUX_CODE
+          description:
+            fr_FR: Code d'accès du site (8 caractères au moins)
+            en_US: Website access code (at least 8 characters)
+      volumes:
+        - container: /data
+          description:
+            fr_FR: Recettes, photos, courses et réglages
+            en_US: Recipes, photos, lists and settings
+x-casaos:
+  architectures: [amd64]
+  main: auxfourneaux
+  category: Utilities
+  author: Cedwik
+  developer: Cedwik
+  icon: https://raw.githubusercontent.com/Cedwik/auxfourneaux/main/web/icone-192.png
+  title:
+    fr_FR: Aux Fourneaux
+    en_US: Aux Fourneaux
+  tagline:
+    fr_FR: Recettes, courses et idées de repas
+    en_US: Recipes, shopping list and meal ideas
+  description:
+    fr_FR: Le site de l'appli Aux Fourneaux, joignable par Tailscale.
+    en_US: Website of the Aux Fourneaux app, reached through Tailscale.
+  port_map: "18450"
+  scheme: http
+  index: /

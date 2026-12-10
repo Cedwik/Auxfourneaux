@@ -1,0 +1,13 @@
+{
+  "name": "Aux Fourneaux",
+  "short_name": "Fourneaux",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4EDE3",
+  "theme_color": "#1F4D3A",
+  "icons": [
+    { "src": "icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

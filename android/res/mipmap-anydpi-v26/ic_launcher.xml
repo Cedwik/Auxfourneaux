@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aux Fourneaux reprend l'icône de Mes Recettes (cuillère et fourchette, planche de l'utilisateur n°4), telle quelle. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_bg_cuillere" />
+    <foreground android:drawable="@drawable/ic_fg_cuillere" />
+</adaptive-icon>

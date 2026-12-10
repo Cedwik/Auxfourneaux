@@ -1,0 +1,8 @@
+# Clé de signature et fichiers fabriqués : jamais dans le dépôt (il est public)
+*.jks
+*.keystore
+android/build/
+android/out/
+serveur/target/
+__pycache__/
+.env

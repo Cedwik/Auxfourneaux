@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.82" android:scaleY="0.82" android:pivotX="54" android:pivotY="56">
+    <!-- couverture (léger débord vert clair) -->
+    <path android:fillColor="#FFDCEFD0" android:pathData="M24,40 L24,77 Q38,73 54,79 Q70,73 84,77 L84,40 L80,40 L80,74 Q68,71 54,76 Q40,71 28,74 L28,40 Z" />
+    <!-- pages -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M28,36 Q40,33 52,38 L52,74 Q40,69 28,72 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M56,38 Q68,33 80,36 L80,72 Q68,69 56,74 Z" />
+    <!-- lignes de texte, page de gauche -->
+    <path android:strokeColor="#FFB7DDA0" android:strokeWidth="2.2" android:strokeLineCap="round"
+        android:pathData="M33,45 Q40,43.5 47,46 M33,51 Q40,49.5 47,52 M33,57 Q40,55.5 47,58 M33,63 Q38,62 43,63.5" />
+    <!-- fourchette, page de droite -->
+    <path android:fillColor="#FF43A047" android:pathData="M62.5,41 h2 v9 h1.6 v-9 h2 v9 h1.6 v-9 h2 v11 q0,4 -4,5 v13 a1.7,1.7 0 0 1 -3.4,0 v-13 q-4,-1 -4,-5 z" />
+    </group>
+</vector>

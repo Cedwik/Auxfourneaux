@@ -1,0 +1,49 @@
+name: Publier
+# À chaque envoi sur main : contrôles, puis image du site sur ghcr.io (le Zima la récupère avec Watchtower).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  controles:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests du serveur (Rust)
+        working-directory: serveur
+        run: cargo test --locked
+      - name: Contrôles par HTTP
+        run: |
+          cd serveur && cargo build --release --locked && cd ..
+          python3 -m http.server 8460 --bind 127.0.0.1 --directory tests/pages &
+          FOURNEAUX_CODE=code-essai-123 FOURNEAUX_DATA=$RUNNER_TEMP/data FOURNEAUX_WEB=web AF_BUILD=5 \
+            FOURNEAUX_TEST_RESEAU_LOCAL=1 serveur/target/release/auxfourneaux-serveur &
+          sleep 2
+          python3 tests/test_serveur.py http://127.0.0.1:8450 code-essai-123
+      - name: Syntaxe du site
+        run: node --check web/app.js
+
+  image:
+    needs: controles
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire et publier
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APPLI=$(sed -n 's/^VC=[0-9]*; VN=\([0-9.]*\).*/\1/p' android/build.sh)
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          IMG=ghcr.io/cedwik/auxfourneaux
+          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build --build-arg AF_BUILD=${{ github.run_number }} --build-arg AF_APPLI="$APPLI" --build-arg AF_DATE="$DATE" \
+            -t $IMG:latest -t $IMG:build-${{ github.run_number }} .
+          docker push $IMG:latest
+          docker push $IMG:build-${{ github.run_number }}

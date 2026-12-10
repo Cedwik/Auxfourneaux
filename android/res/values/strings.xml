@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aux Fourneaux</string>
+    <string name="widget_title">Courses</string>
+    <string name="widget_empty">Liste vide</string>
+    <string name="widget_desc">Liste de courses à cocher</string>
+</resources>

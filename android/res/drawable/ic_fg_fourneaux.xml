@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <!-- Poêle vue de côté (crème) posée sur trois flammes (safran) ; tout reste dans la zone sûre (rayon 33 autour du centre) -->
+  <path android:fillColor="#F4EDE3" android:pathData="M27,44h48v6a12,12 0,0 1,-12 12H39a12,12 0,0 1,-12,-12z"/>
+  <path android:fillColor="#F4EDE3" android:pathData="M74,45.5h9.5a2.5,2.5 0,0 1,0 5H74z"/>
+  <path android:fillColor="#F4EDE3" android:pathData="M25,42h52a2,2 0,0 1,0 4H25a2,2 0,0 1,0 -4z"/>
+  <path android:fillColor="#E8A33D" android:pathData="M41,66c-2.6,3.4 -4.2,5.6 -4.2,8.2a4.2,4.2 0,0 0,8.4 0c0,-2.6 -1.6,-4.8 -4.2,-8.2z"/>
+  <path android:fillColor="#E8A33D" android:pathData="M51,66c-2.6,3.4 -4.2,5.6 -4.2,8.2a4.2,4.2 0,0 0,8.4 0c0,-2.6 -1.6,-4.8 -4.2,-8.2z"/>
+  <path android:fillColor="#E8A33D" android:pathData="M61,66c-2.6,3.4 -4.2,5.6 -4.2,8.2a4.2,4.2 0,0 0,8.4 0c0,-2.6 -1.6,-4.8 -4.2,-8.2z"/>
+</vector>
