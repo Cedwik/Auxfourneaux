@@ -21,9 +21,11 @@ Site web et application sur la cuisine : recettes, repas tiré au sort, liste de
 
 Le site n'est pas fait pour être ouvert sur Internet : on y accède par Tailscale. Les mises à jour arrivent toutes seules par Watchtower.
 
-## Échanger avec l'appli
+## Relier l'appli au site
 
-Le site lit et écrit les sauvegardes de l'appli (`.zip` de Paramètres > Sauvegarde) : recettes avec photos, plats habituels, cuissons et journal. Réglages du site > Sauvegarde.
+Dans l'appli (0.10 et plus) : Paramètres > Site Aux Fourneaux, l'adresse du site (ex. `zima:18455`) et le même code. La synchronisation se fait toute seule à l'ouverture et à la fermeture de l'appli : recettes, photos, courses, plats habituels, cuissons, journal et menu de la semaine. Si une même chose a été modifiée des deux côtés, la version du téléphone l'emporte.
+
+Le site lit et écrit aussi les sauvegardes de l'appli (`.zip`).
 
 ## Construire l'appli Android
 

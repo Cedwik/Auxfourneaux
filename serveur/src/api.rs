@@ -421,6 +421,27 @@ fn route(req: &Req, data: &Mutex<Data>) -> Result<Resp, Resp> {
             Resp::ok(json!({}))
         }
 
+        // ---------- Synchronisation avec l'appli ----------
+        ("POST", "synchro", None, _) => {
+            let v = req.json()?;
+            let mut d = lock(data);
+            Resp::ok(crate::sync::synchro(&mut d, &v))
+        }
+        ("PUT", "photo-fichier", Some(name), None) => {
+            if !backup::photo_file(name).is_some_and(|f| f == name) {
+                return Err(Resp::err(400, "Nom de photo incorrect."));
+            }
+            if req.body.len() as u64 > fetch::IMAGE_MAX || fetch::image_ext(req.body).is_none() {
+                return Err(Resp::err(400, "Ce fichier n'est pas une photo (JPEG, PNG, WebP ou GIF, 8 Mo au plus)."));
+            }
+            let d = lock(data);
+            if !crate::sync::photo_wanted(&d, name) {
+                return Err(Resp::err(404, "Aucune recette n'utilise cette photo."));
+            }
+            std::fs::write(d.photo_path(name), req.body).map_err(|_| Resp::err(500, "Enregistrement impossible."))?;
+            Resp::ok(json!({}))
+        }
+
         // ---------- Import ----------
         ("POST", "import", Some("lien"), None) => {
             let v = req.json()?;

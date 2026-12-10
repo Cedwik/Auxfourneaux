@@ -155,6 +155,9 @@ public class MainActivity extends Activity {
         super.onResume();
         if (Opts.stamp(this) != optStamp) { recreate(); return; } // une option a changé dans Paramètres
         render(); // relit aussi la liste, qui a pu être modifiée depuis le widget
+        Sync.auto(this, false, new Sync.Done() {
+            public void done(boolean ok, boolean changed, String message) { if (changed && !isFinishing()) render(); }
+        });
     }
 
     private void render() {
@@ -224,6 +227,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         tick.removeCallbacks(tickRun);
+        Sync.auto(this, true, null); // envoie au site ce qui a changé
         super.onPause();
     }
 

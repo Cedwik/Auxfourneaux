@@ -23,6 +23,7 @@ jobs:
           FOURNEAUX_CODE=code-essai-123 FOURNEAUX_DATA=$RUNNER_TEMP/data FOURNEAUX_WEB=web AF_BUILD=5 \
             FOURNEAUX_TEST_RESEAU_LOCAL=1 serveur/target/release/auxfourneaux-serveur &
           sleep 2
+          python3 tests/test_synchro.py http://127.0.0.1:8450 code-essai-123
           python3 tests/test_serveur.py http://127.0.0.1:8450 code-essai-123
       - name: Syntaxe du site
         run: node --check web/app.js

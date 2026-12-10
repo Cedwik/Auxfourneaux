@@ -56,6 +56,8 @@ public class SettingsActivity extends Screen {
 
         colorsSection();
 
+        siteSection();
+
         body.addView(Ui.section(this, "Sauvegarde"));
         hint("Un fichier .zip avec toutes vos recettes, leurs photos, vos plats habituels, vos cuissons et votre journal. Gardez-le sur Google Drive ou un ordinateur.");
         addButton("Créer une sauvegarde", true, new View.OnClickListener() {
@@ -79,7 +81,75 @@ public class SettingsActivity extends Screen {
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
         body.addView(Ui.text(this, "Aux Fourneaux " + version, 17, Ui.TXT, true));
         hint("La petite sœur de Mes Recettes, réinventée autour du moment où l'on cuisine : ce soir, les recettes, les courses et les outils de cuisine. Elle lit aussi les sauvegardes de Mes Recettes.");
-        hint("Tout reste sur ce téléphone. L'application ne va sur Internet que pour importer une recette depuis un lien.");
+        hint(Sync.configured(this)
+                ? "L'application va sur Internet pour importer une recette depuis un lien, et sur votre Zima (par Tailscale) pour se synchroniser avec le site."
+                : "Tout reste sur ce téléphone. L'application ne va sur Internet que pour importer une recette depuis un lien.");
+        TextView build = Ui.text(this, "Aux Fourneaux " + version + " · mise à jour le "
+                + new java.text.SimpleDateFormat("dd/MM/yyyy 'à' HH:mm", java.util.Locale.FRANCE).format(new java.util.Date(BuildInfo.TIME)), 13, Ui.SUB, false);
+        body.addView(build, Ui.margins(this, -1, -2, 0, 12, 0, 0));
+    }
+
+    // ---------- Site Aux Fourneaux (synchronisation) ----------
+
+    private void siteSection() {
+        body.addView(Ui.section(this, "Site Aux Fourneaux"));
+        hint("Relie l'appli au site installé sur votre Zima : recettes, photos, courses, plats habituels, cuissons, journal et menu de la semaine sont les mêmes des deux côtés. Tailscale doit être allumé.");
+        final EditText addr = new EditText(this);
+        addr.setSingleLine(true);
+        addr.setHint("Ex. : zima:18455 ou https://zima.xxx.ts.net");
+        addr.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        addr.setTextSize(16 * Ui.K);
+        addr.setTextColor(Ui.TXT);
+        addr.setText(Sync.address(this));
+        body.addView(Ui.text(this, "Adresse du site", 14, Ui.SUB, true));
+        body.addView(addr, new LinearLayout.LayoutParams(-1, Ui.dp(this, 56)));
+        final EditText code = new EditText(this);
+        code.setSingleLine(true);
+        code.setHint(Secret.get(this).isEmpty() ? "Le code choisi sur le Zima" : "Enregistré (laisser vide pour le garder)");
+        code.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        code.setTextSize(16 * Ui.K);
+        code.setTextColor(Ui.TXT);
+        body.addView(Ui.text(this, "Code d'accès", 14, Ui.SUB, true), Ui.margins(this, -1, -2, 0, 10, 0, 0));
+        body.addView(code, new LinearLayout.LayoutParams(-1, Ui.dp(this, 56)));
+        final TextView status = hint(syncStatus());
+        addButton(Sync.configured(this) ? "Synchroniser maintenant" : "Enregistrer et synchroniser", true, new View.OnClickListener() {
+            public void onClick(View v) {
+                String[] why = new String[1];
+                String a = Sync.cleanAddress(addr.getText().toString(), why);
+                if (a == null) { status.setText(why[0]); return; }
+                String k = code.getText().toString().trim();
+                if (!k.isEmpty() && !Secret.put(SettingsActivity.this, k)) { status.setText("Le code n'a pas pu être enregistré de façon sûre sur ce téléphone."); return; }
+                if (Secret.get(SettingsActivity.this).isEmpty()) { status.setText("Indiquez le code d'accès du site."); return; }
+                Sync.prefs(SettingsActivity.this).edit().putString("address", a).apply();
+                addr.setText(a);
+                code.setText("");
+                status.setText("Synchronisation…");
+                Sync.now(SettingsActivity.this, new Sync.Done() {
+                    public void done(boolean ok, boolean changed, String message) {
+                        if (!isFinishing()) status.setText(ok ? syncStatus() : message);
+                    }
+                });
+            }
+        });
+        if (Sync.configured(this)) addButton("Délier le site", false, new View.OnClickListener() {
+            public void onClick(View v) {
+                Secret.put(SettingsActivity.this, "");
+                Sync.prefs(SettingsActivity.this).edit().clear().apply();
+                new java.io.File(getFilesDir(), "sync_base.json").delete();
+                Toast.makeText(SettingsActivity.this, "Site délié. Vos recettes restent sur le téléphone.", Toast.LENGTH_LONG).show();
+                build();
+            }
+        });
+        hint("Synchronisation automatique à l'ouverture de l'appli (au plus toutes les 10 minutes) et quand vous la quittez après un changement. Si une même chose a été modifiée des deux côtés, la version du téléphone l'emporte.");
+    }
+
+    private String syncStatus() {
+        long last = Sync.prefs(this).getLong("last", 0);
+        if (!Sync.configured(this)) return "Pas encore relié.";
+        String st = Sync.prefs(this).getString("status", "");
+        String when = last == 0 ? "Jamais synchronisé." : "Dernière synchronisation le "
+                + new java.text.SimpleDateFormat("dd/MM 'à' HH:mm", java.util.Locale.FRANCE).format(new java.util.Date(last)) + ".";
+        return st.isEmpty() || st.equals("Synchronisé") ? when : when + " Dernier essai : " + st;
     }
 
     // ---------- Couleurs (page à part, avec un exemple en direct) ----------

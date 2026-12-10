@@ -1341,6 +1341,7 @@ function viewSettings(sec) {
   if (sec === 'compte') {
     body.append(h('h2', { style: 'font-size:20px;margin-bottom:8px', text: 'Compte' }),
       h('p', { class: 'muted', text: 'Vous êtes connecté sur cet appareil. Le code d\'accès se change sur le serveur (variable FOURNEAUX_CODE du conteneur).' }),
+      h('p', { class: 'hint', text: 'Appli Android (0.10 et plus) : Paramètres > Site Aux Fourneaux, avec l\'adresse de ce site et le même code. Recettes, photos, courses, plats, cuissons, journal et menu se synchronisent tout seuls.' }),
       h('button', { class: 'btn', type: 'button', style: 'margin-top:10px', onclick: async () => { try { await api('POST', '/api/deconnexion', {}); } catch (e) { /* rien */ } S.data = null; showLogin(); } }, icon('logout'), 'Se déconnecter'));
   } else if (sec === 'mesures') {
     body.append(h('h2', { style: 'font-size:20px;margin-bottom:8px', text: 'Mesures' }),

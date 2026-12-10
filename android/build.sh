@@ -5,12 +5,15 @@ set -e
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 SDK=${SDK:-/home/claude/sdk}
 JAR=$SDK/android-34.jar
-VC=9; VN=0.9
+VC=10; VN=0.10
 cd "$(dirname "$0")"
 # Clé de signature : jamais dans le dépôt. Fichier et mot de passe fournis par l'environnement.
 KS_FILE=${KS_FILE:-keystore.jks}
 : "${KS_PASS:?KS_PASS manquant (mot de passe de la clé de signature)}"
 rm -rf build out && mkdir -p build/res build/gen build/classes build/dex out
+# Date de construction (affichée en bas des Paramètres, standard du projet)
+mkdir -p build/gen/com/auxfourneaux/app
+echo "package com.auxfourneaux.app; final class BuildInfo { static final long TIME = $(date +%s)000L; private BuildInfo() { } }" > build/gen/com/auxfourneaux/app/BuildInfo.java
 $SDK/bt/aapt2 compile --dir res -o build/res/res.zip
 $SDK/bt/aapt2 link -o build/base.apk -I $JAR --manifest AndroidManifest.xml --java build/gen \
   --min-sdk-version 26 --target-sdk-version 34 --version-code $VC --version-name $VN build/res/res.zip

@@ -13,6 +13,7 @@ mod parser;
 mod qty;
 mod reference;
 mod store;
+mod sync;
 
 use api::{Req, Resp};
 use serde_json::{json, Value};
@@ -244,7 +245,9 @@ fn etat(app: &App, connected: bool) -> Value {
 fn body_limit(path: &str) -> u64 {
     if path == "/api/sauvegarde" {
         210 * 1024 * 1024
-    } else if path.starts_with("/api/photo/") {
+    } else if path == "/api/synchro" {
+        30 * 1024 * 1024
+    } else if path.starts_with("/api/photo/") || path.starts_with("/api/photo-fichier/") {
         fetch::IMAGE_MAX + 1
     } else {
         2 * 1024 * 1024
