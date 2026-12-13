@@ -726,7 +726,12 @@ fn main() {
         let (s, a) = (server.clone(), app.clone());
         workers.push(std::thread::spawn(move || loop {
             match s.recv() {
-                Ok(rq) => serve(&a, rq),
+                // une erreur imprévue sur une requête ne doit pas arrêter le serveur
+                Ok(rq) => {
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| serve(&a, rq))).is_err() {
+                        eprintln!("Requête interrompue par une erreur interne.");
+                    }
+                }
                 Err(_) => break,
             }
         }));

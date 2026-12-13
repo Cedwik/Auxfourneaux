@@ -144,7 +144,109 @@ final class RecipeParser {
                 if (!r.name.isEmpty() && !r.ings.isEmpty()) return r;
             }
         }
-        return null;
+        return fromPageText(html);
+    }
+
+    // ---------- Pages sans bloc schema.org (Julie Andrieu…) : lecture des titres de la page ----------
+
+    private static final String H = "\uE000H"; // usage privé : pas retiré par trim()
+    private static final Pattern DROP = Pattern.compile(
+            "<(script|style|noscript|svg|header|footer|nav|form|button|select|iframe)\\b[^>]*>.*?</\\1\\s*>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern OG_IMAGE = Pattern.compile(
+            "<meta[^>]+property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']|<meta[^>]+content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']", Pattern.CASE_INSENSITIVE);
+    private static final Pattern OG_TITLE = Pattern.compile(
+            "<meta[^>]+property=[\"']og:title[\"'][^>]*content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SERVES = Pattern.compile("(?i)\\bpour\\s*:?\\s*(\\d{1,2})(?:\\s*(?:à|a|-)\\s*(\\d{1,2}))?\\s+([a-zà-ÿ]{3,20})");
+
+    /** Lignes de texte de la page ; les titres h1 à h6 sont marqués « \uE000H<niveau> ». */
+    static List<String> pageLines(String html) {
+        String s = DROP.matcher(html).replaceAll(" ");
+        s = s.replaceAll("(?s)<!--.*?-->", " ");
+        s = s.replaceAll("(?i)<h([1-6])\\b[^>]*>", "\n" + H + "$1 ");
+        s = s.replaceAll("(?i)</h[1-6]\\s*>|<br\\s*/?>|</p\\s*>|<li\\b[^>]*>|</li\\s*>|</div\\s*>|</tr\\s*>|</dt\\s*>|</dd\\s*>", "\n");
+        s = s.replaceAll("<[^>]*>", " ");
+        s = decodeEntities(s).replace('\u00a0', ' ');
+        List<String> out = new ArrayList<>();
+        for (String line : s.split("\n")) {
+            String t = line.replaceAll("[ \\t\\r]+", " ").trim();
+            if (t.isEmpty() || t.equals(H.trim())) continue;
+            if (t.startsWith(H) && t.length() <= H.length() + 2) continue; // titre vide
+            out.add(t);
+        }
+        return out;
+    }
+
+    private static boolean isHeading(String l) { return l.startsWith(H); }
+    private static int level(String l) { return l.charAt(H.length()) - '0'; }
+    private static String text(String l) { return isHeading(l) ? l.substring(H.length() + 1).trim() : l; }
+
+    private static boolean ingHeading(String t) { return Search.norm(t).replaceAll("[^a-z ]", "").trim().startsWith("ingredient"); }
+
+    private static boolean stepHeading(String t) {
+        String k = Search.norm(t).replaceAll("[^a-z ]", " ").replaceAll(" +", " ").trim();
+        String[] starts = {"preparation", "etape", "la recette", "recette pas", "pas a pas", "instructions", "realisation", "deroule", "methode", "progression", "la preparation", "les etapes"};
+        for (String w : starts) if (k.startsWith(w)) return true;
+        return false;
+    }
+
+    private static boolean stopLine(String t) {
+        String k = Search.norm(t);
+        String[] stops = {"partager", "commentaire", "vous aimerez", "a decouvrir", "recettes similaires", "newsletter", "imprimer la recette", "voir aussi", "dans la meme categorie", "notez cette recette"};
+        for (String w : stops) if (k.startsWith(w)) return true;
+        return false;
+    }
+
+    /** Recette lue d'après les titres « Ingrédients » et « Préparation / La recette pas à pas… ». null si introuvable. */
+    static Result fromPageText(String html) {
+        List<String> lines = pageLines(html);
+        int ing = -1, step = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            String t = text(lines.get(i));
+            if (ing < 0 && t.length() <= 40 && ingHeading(t)) ing = i;
+            else if (ing >= 0 && t.length() <= 60 && stepHeading(t) && (isHeading(lines.get(i)) || t.length() <= 30)) { step = i; break; }
+        }
+        if (ing < 0 || step < 0) return null;
+        Result r = new Result();
+        for (String l : lines) if (l.startsWith(H + "1")) { r.name = text(l); break; }
+        if (r.name.isEmpty()) {
+            Matcher m = OG_TITLE.matcher(html);
+            if (m.find()) r.name = decodeEntities(m.group(1)).trim();
+        }
+        if (r.name.isEmpty()) return null;
+        for (int i = ing + 1; i < step; i++) {
+            String t = text(lines.get(i)).replaceAll("^[•·*\\-–]\\s*", "").trim();
+            if (isHeading(lines.get(i)) || t.endsWith(":") || t.length() > 160 || t.length() < 2) continue; // « Pour la garniture : »
+            r.ings.add(t);
+        }
+        int stepLevel = isHeading(lines.get(step)) ? level(lines.get(step)) : 9;
+        for (int i = step + 1; i < lines.size() && r.steps.size() < 60; i++) {
+            String l = lines.get(i), t = text(l);
+            if (stopLine(t)) break;
+            if (isHeading(l)) {
+                if (Search.norm(t).matches("(etape|step)\\s*\\d+.*")) continue; // « Étape 2 »
+                if (level(l) <= stepLevel || r.steps.size() > 0) break;
+                continue;
+            }
+            t = t.replaceAll("^\\d{1,2}\\s*[.)]\\s*", "").trim();
+            if (t.length() < 4 || t.matches("\\d+")) continue;
+            r.steps.add(t);
+        }
+        // temps et quantité, cherchés avant les ingrédients
+        for (int i = 0; i < ing; i++) {
+            String t = text(lines.get(i)), k = Search.norm(t);
+            String rest = t.indexOf(':') > 0 ? t.substring(t.indexOf(':') + 1).trim() : t.replaceFirst("^\\S+\\s*", "");
+            if (k.startsWith("preparation") && Times.isPure(rest)) r.prep = Times.parse(rest);
+            else if (k.startsWith("cuisson") && Times.isPure(rest)) r.cook = Times.parse(rest);
+            else if ((k.startsWith("repos") || k.startsWith("levee") || k.startsWith("attente")) && Times.parse(rest) > 0 && rest.length() < 30) r.rest = Times.parse(rest);
+            Matcher m = SERVES.matcher(t);
+            if (r.servings == 4 && m.find()) {
+                int n = Integer.parseInt(m.group(2) != null ? m.group(2) : m.group(1));
+                if (n >= 1 && n <= 99) { r.servings = n; r.yieldUnit = m.group(3).toLowerCase(); }
+            }
+        }
+        Matcher im = OG_IMAGE.matcher(html);
+        if (im.find()) r.image = decodeEntities(im.group(1) != null ? im.group(1) : im.group(2)).trim();
+        return r.ings.isEmpty() || r.steps.isEmpty() ? null : r;
     }
 
     private static Map<?, ?> findRecipe(Object o, int depth) {

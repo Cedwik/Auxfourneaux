@@ -138,6 +138,8 @@ s, d2 = j("PUT", "/api/recette", {"id": 0, **{k: d["draft"][k] for k in ("name",
 t = [x for x in d2["recipes"] if x["id"] == d2["saved"]][0]
 check(t["photo"].startswith("photos/r") and "photoError" not in d2, "photo de la page téléchargée")
 check(j("POST", "/api/import/lien", {"url": "file:///etc/passwd"})[0] == 400, "file:// refusé")
+s, d = j("POST", "/api/import/lien", {"url": "http://127.0.0.1:8460/julie.html"})
+check(s == 200 and d["draft"]["name"] == "La pizza traditionnelle d'Alba Pezzone" and len(d["draft"]["ings"]) == 8, "page sans schema.org (Julie Andrieu)")
 check(j("POST", "/api/import/lien", {"url": "http://127.0.0.1:8460/inexistant"})[0] == 502, "page absente")
 s, d = j("POST", "/api/import/texte", {"texte": "Omelette\n2 personnes\nIngrédients\n3 oeufs\n50 g jambon\nÉtapes\nBattre.\n=====\nRiz cantonais\nIngrédients\n200 g riz\n2 oeufs\n"})
 check(s == 200 and len(d["drafts"]) == 2, "import de deux recettes en texte")

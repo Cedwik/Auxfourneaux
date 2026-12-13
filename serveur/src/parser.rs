@@ -359,7 +359,7 @@ pub fn parse_text(text: &str) -> Option<Draft> {
 fn find_ci(hay: &str, needle: &str, from: usize) -> Option<usize> {
     let h = hay.as_bytes();
     let n = needle.as_bytes();
-    if n.is_empty() || from >= h.len() {
+    if n.is_empty() || from >= h.len() || n.len() > h.len() - from {
         return None;
     }
     (from..=h.len().saturating_sub(n.len())).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
@@ -532,7 +532,212 @@ pub fn parse_page(html: &str) -> Option<Draft> {
             }
         }
     }
+    from_page_text(html)
+}
+
+// ---------- Pages sans bloc schema.org (Julie Andrieu…) : lecture des titres de la page ----------
+// Même règles que `RecipeParser.fromPageText` de l'application.
+
+/// Ligne de la page : (niveau de titre 1 à 6, ou 0 pour du texte ; texte).
+fn page_lines(html: &str) -> Vec<(u8, String)> {
+    let low = html.to_ascii_lowercase();
+    let b = html.as_bytes();
+    let mut out: Vec<(u8, String)> = Vec::new();
+    let mut cur = String::new();
+    let mut level = 0u8;
+    let mut i = 0;
+    let flush = |cur: &mut String, level: &mut u8, out: &mut Vec<(u8, String)>| {
+        let t = decode_entities(cur).replace('\u{a0}', " ").split_whitespace().collect::<Vec<_>>().join(" ");
+        if !t.is_empty() {
+            out.push((*level, t));
+        }
+        cur.clear();
+        *level = 0;
+    };
+    while i < b.len() {
+        if b[i] == b'<' {
+            let Some(end) = html[i..].find('>').map(|e| i + e) else { break };
+            let tag = &low[i + 1..end];
+            let name: String = tag.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            let closing = tag.starts_with('/');
+            if tag.starts_with("!--") {
+                i = low[i..].find("-->").map_or(b.len(), |e| i + e + 3);
+                continue;
+            }
+            // blocs ignorés en entier
+            if !closing && ["script", "style", "noscript", "svg", "header", "footer", "nav", "form", "button", "select", "iframe"].contains(&name.as_str()) {
+                let close = format!("</{name}");
+                i = low[end..].find(&close).map_or(b.len(), |e| end + e);
+                i = low[i..].find('>').map_or(b.len(), |e| i + e + 1);
+                continue;
+            }
+            let heading = name.len() == 2 && name.starts_with('h') && (b'1'..=b'6').contains(&name.as_bytes()[1]);
+            if heading || ["p", "li", "div", "br", "tr", "dt", "dd", "ul", "ol", "section", "article", "main", "table"].contains(&name.as_str()) {
+                flush(&mut cur, &mut level, &mut out);
+                if heading && !closing {
+                    level = name.as_bytes()[1] - b'0';
+                }
+            } else {
+                cur.push(' ');
+            }
+            i = end + 1;
+        } else {
+            let next = html[i..].find('<').map_or(html.len(), |e| i + e);
+            cur.push_str(&html[i..next]);
+            i = next;
+        }
+    }
+    flush(&mut cur, &mut level, &mut out);
+    out
+}
+
+fn letters(t: &str) -> String {
+    crate::qty::norm(t).chars().map(|c| if c.is_ascii_lowercase() { c } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn ing_heading(t: &str) -> bool {
+    letters(t).starts_with("ingredient")
+}
+
+fn step_heading(t: &str) -> bool {
+    let k = letters(t);
+    ["preparation", "etape", "la recette", "recette pas", "pas a pas", "instructions", "realisation", "deroule", "methode", "progression", "la preparation", "les etapes"]
+        .iter()
+        .any(|w| k.starts_with(w))
+}
+
+fn stop_line(t: &str) -> bool {
+    let k = crate::qty::norm(t);
+    ["partager", "commentaire", "vous aimerez", "a decouvrir", "recettes similaires", "newsletter", "imprimer la recette", "voir aussi", "dans la meme categorie", "notez cette recette"]
+        .iter()
+        .any(|w| k.starts_with(w))
+}
+
+fn meta_content(html: &str, prop: &str) -> Option<String> {
+    let low = html.to_ascii_lowercase();
+    let mut pos = 0;
+    while let Some(s) = low[pos..].find("<meta").map(|x| pos + x) {
+        let end = low[s..].find('>').map_or(low.len(), |e| s + e);
+        let tag = &html[s..end];
+        let tl = &low[s..end];
+        if tl.contains(&format!("\"{prop}\"")) || tl.contains(&format!("'{prop}'")) {
+            if let Some(c) = tl.find("content=") {
+                let q = tag.as_bytes().get(c + 8).copied().unwrap_or(b'"') as char;
+                let rest = &tag[c + 9..];
+                if let Some(e) = rest.find(q) {
+                    return Some(decode_entities(&rest[..e]).trim().to_string());
+                }
+            }
+        }
+        pos = end;
+    }
     None
+}
+
+/// Recette lue d'après les titres « Ingrédients » et « Préparation / La recette pas à pas… ».
+pub fn from_page_text(html: &str) -> Option<Draft> {
+    let lines = page_lines(html);
+    let mut ing = None;
+    let mut step = None;
+    for (i, (lvl, t)) in lines.iter().enumerate() {
+        let n = t.chars().count();
+        if ing.is_none() && n <= 40 && ing_heading(t) {
+            ing = Some(i);
+        } else if ing.is_some() && n <= 60 && step_heading(t) && (*lvl > 0 || n <= 30) {
+            step = Some(i);
+            break;
+        }
+    }
+    let (ing, step) = (ing?, step?);
+    let mut r = Draft { servings: 4, ..Default::default() };
+    r.name = lines.iter().find(|(l, _)| *l == 1).map(|(_, t)| t.clone()).or_else(|| meta_content(html, "og:title")).unwrap_or_default();
+    if r.name.is_empty() {
+        return None;
+    }
+    for (lvl, t) in &lines[ing + 1..step] {
+        let t = t.trim_start_matches(|c: char| "•·*-–".contains(c)).trim();
+        let n = t.chars().count();
+        if *lvl > 0 || t.ends_with(':') || !(2..=160).contains(&n) {
+            continue; // « Pour la garniture : »
+        }
+        r.ings.push(t.to_string());
+    }
+    let step_level = if lines[step].0 > 0 { lines[step].0 } else { 9 };
+    for (lvl, t) in &lines[step + 1..] {
+        if r.steps.len() >= 60 || stop_line(t) {
+            break;
+        }
+        if *lvl > 0 {
+            let k = crate::qty::norm(t);
+            if (k.starts_with("etape") || k.starts_with("step")) && k.chars().any(|c| c.is_ascii_digit()) {
+                continue; // « Étape 2 »
+            }
+            if *lvl <= step_level || !r.steps.is_empty() {
+                break;
+            }
+            continue;
+        }
+        let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
+        let mut t = t.as_str();
+        if (1..=2).contains(&digits) {
+            let after = t[digits..].trim_start();
+            if after.starts_with('.') || after.starts_with(')') {
+                t = after[1..].trim();
+            }
+        }
+        if t.chars().count() < 4 || t.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        r.steps.push(t.to_string());
+    }
+    // temps et quantité, cherchés avant les ingrédients
+    let mut serves_found = false;
+    for (_, t) in &lines[..ing] {
+        let k = crate::qty::norm(t);
+        let rest = match t.find(':') {
+            Some(p) => t[p + 1..].trim().to_string(),
+            None => t.split_once(' ').map(|x| x.1.to_string()).unwrap_or_default(),
+        };
+        if k.starts_with("preparation") && is_pure_time(&rest) {
+            r.prep = parse_time(&rest);
+        } else if k.starts_with("cuisson") && is_pure_time(&rest) {
+            r.cook = parse_time(&rest);
+        } else if (k.starts_with("repos") || k.starts_with("levee") || k.starts_with("attente")) && parse_time(&rest) > 0 && rest.len() < 30 {
+            r.rest = parse_time(&rest);
+        }
+        if !serves_found {
+            if let Some((n, unit)) = serves(t) {
+                r.servings = n;
+                r.unit = unit;
+                serves_found = true;
+            }
+        }
+    }
+    r.image = meta_content(html, "og:image").unwrap_or_default();
+    if r.ings.is_empty() || r.steps.is_empty() {
+        return None;
+    }
+    Some(r)
+}
+
+/// « Pour 1 à 2 pizzas » → (2, « pizzas ») ; « Pour : 6 personnes » → (6, « personnes »).
+fn serves(t: &str) -> Option<(i64, String)> {
+    let low = t.to_lowercase();
+    let p = low.find("pour")?;
+    let w: Vec<&str> = low[p + 4..].trim_start_matches([' ', ':']).split_whitespace().collect();
+    let mut n: i64 = w.first()?.parse().ok()?;
+    let mut k = 1;
+    if w.len() > 3 && ["à", "a", "-"].contains(&w[1]) {
+        if let Ok(m) = w[2].parse::<i64>() {
+            n = m;
+            k = 3;
+        }
+    }
+    let unit: String = w.get(k)?.chars().filter(|c| c.is_alphabetic()).collect();
+    if !(1..=99).contains(&n) || !(3..=20).contains(&unit.chars().count()) {
+        return None;
+    }
+    Some((n, unit))
 }
 
 fn decode_entities(s: &str) -> String {
@@ -650,5 +855,18 @@ mod tests {
         assert_eq!((r.prep, r.cook, r.rest), (20, 30, 20));
         assert_eq!(r.image, "https://exemple.org/t.jpg");
         assert!(parse_page("<html>rien</html>").is_none());
+    }
+
+    #[test]
+    fn page_sans_schema() {
+        let r = parse_page(include_str!("../../tests/pages/julie.html")).unwrap();
+        assert_eq!(r.name, "La pizza traditionnelle d'Alba Pezzone");
+        assert_eq!((r.servings, r.unit.as_str()), (2, "pizzas"));
+        assert_eq!((r.prep, r.cook, r.rest), (30, 10, 600));
+        assert_eq!(r.ings.len(), 8, "sans « Pour la garniture : »");
+        assert_eq!(r.ings[0], "320 g d’eau de Naples (l'eau du robinet de Paris fonctionne très bien)");
+        assert_eq!(r.steps.len(), 4, "sans « Vous aimerez aussi »");
+        assert!(r.image.ends_with("pezzone.jpg"));
+        assert!(parse_page("<html><h1>Rien</h1><p>texte</p></html>").is_none());
     }
 }
