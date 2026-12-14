@@ -10,7 +10,6 @@ import java.util.List;
 
 /** Partage d'une recette ou de la liste de courses, en priorité vers WhatsApp. */
 final class Share {
-    private static final String[] WHATSAPP = {"com.whatsapp", "com.whatsapp.w4b"};
 
     static String recipeText(Store.Recipe r, int serv) {
         boolean us = Qty.US;
@@ -59,10 +58,7 @@ final class Share {
         } else {
             i.setType("text/plain");
         }
-        for (String pkg : WHATSAPP) {
-            try { a.startActivity(new Intent(i).setPackage(pkg)); return; }
-            catch (Exception ignored) { }
-        }
-        a.startActivity(Intent.createChooser(i, "Partager"));
+        // Menu de partage d'Android : WhatsApp, Messages, Gmail, Drive… au choix
+        a.startActivity(Intent.createChooser(i, "Partager la recette"));
     }
 }
