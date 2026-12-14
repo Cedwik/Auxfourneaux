@@ -14,6 +14,8 @@ pub struct Draft {
     pub image: String,
     pub notes: String,
     pub source: String,
+    #[serde(default)]
+    pub video: String,
     pub group: String,
     pub tags: Vec<String>,
     pub prep: i64,
@@ -32,6 +34,7 @@ impl Default for Draft {
             image: String::new(),
             notes: String::new(),
             source: String::new(),
+            video: String::new(),
             group: String::new(),
             tags: vec![],
             prep: 0,
@@ -260,6 +263,13 @@ pub fn parse_text(text: &str) -> Option<Draft> {
         if line.to_lowercase().replace(' ', "").starts_with("source:") {
             if let Some(u) = find_url(line) {
                 r.source = u;
+                continue;
+            }
+        }
+        let lv = crate::qty::norm(line).replace([' ', '*'], "");
+        if lv.starts_with("video:") || lv.starts_with("lienvideo:") || lv.starts_with("recetteenvideo:") {
+            if let Some(u) = find_url(line) {
+                r.video = u;
                 continue;
             }
         }
@@ -517,6 +527,20 @@ fn build(m: &Value) -> Draft {
     }
     if let Some(Value::String(s)) = img {
         r.image = s.trim().to_string();
+    }
+    // vidéo de la recette (schema.org VideoObject)
+    let mut vid = m.get("video");
+    if let Some(Value::Array(a)) = vid {
+        vid = a.first();
+    }
+    if let Some(Value::Object(o)) = vid {
+        for k in ["url", "embedUrl", "contentUrl"] {
+            let u = str_of(o.get(k)).trim().to_string();
+            if crate::fetch::check_url(&u).is_ok() {
+                r.video = u;
+                break;
+            }
+        }
     }
     r
 }
@@ -824,6 +848,8 @@ mod tests {
 
     #[test]
     fn texte() {
+        let v = parse_text("Gratin\nVidéo : https://youtu.be/x\nIngrédients\n1 kg pommes de terre\n").unwrap();
+        assert_eq!(v.video, "https://youtu.be/x");
         let t = "🍽️ *Crêpes*\nPour : 20 crêpes\nPréparation : 10 min\nRepos : 1 h\nTags : rapide, #sucré\n\nIngrédients\n- 250 g farine\n• 4 œufs\n\nÉtapes :\n1. Mélanger.\n2) Cuire.\n\nAstuces\nUn peu de rhum.";
         let r = parse_text(t).unwrap();
         assert_eq!(r.name, "Crêpes");

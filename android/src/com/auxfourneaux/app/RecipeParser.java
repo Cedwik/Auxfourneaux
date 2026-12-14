@@ -20,6 +20,7 @@ final class RecipeParser {
         String image = "";
         String notes = "";
         String source = "";
+        String video = "";
         String group = "";
         List<String> tags = new ArrayList<>();
         int prep, cook, rest; // minutes
@@ -65,6 +66,11 @@ final class RecipeParser {
             if (line.toLowerCase().replace(" ", "").startsWith("source:")) {
                 String u = findUrl(line);
                 if (u != null) { r.source = u; continue; }
+            }
+            String lv = Search.norm(line).replace(" ", "").replace("*", "");
+            if (lv.startsWith("video:") || lv.startsWith("lienvideo:") || lv.startsWith("recetteenvideo:")) {
+                String u = findUrl(line);
+                if (u != null) { r.video = u; continue; }
             }
             if (section == 0 && !r.name.isEmpty()) {
                 String low = line.toLowerCase().replace("*", "").trim();
@@ -312,6 +318,17 @@ final class RecipeParser {
         if (img instanceof List && !((List<?>) img).isEmpty()) img = ((List<?>) img).get(0);
         if (img instanceof Map) img = ((Map<?, ?>) img).get("url");
         if (img instanceof String) r.image = ((String) img).trim();
+
+        // vidéo de la recette (schema.org VideoObject)
+        Object vid = m.get("video");
+        if (vid instanceof List && !((List<?>) vid).isEmpty()) vid = ((List<?>) vid).get(0);
+        if (vid instanceof Map) {
+            Map<?, ?> v = (Map<?, ?>) vid;
+            for (String k : new String[]{"url", "embedUrl", "contentUrl"}) {
+                String u = str(v.get(k)).trim();
+                if (Links.clean(u) != null) { r.video = u; break; }
+            }
+        }
         return r;
     }
 

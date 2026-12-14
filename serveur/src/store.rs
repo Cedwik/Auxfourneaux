@@ -36,6 +36,9 @@ pub struct Recipe {
     pub photo: String,
     #[serde(default)]
     pub source: String,
+    /// lien de la recette en vidéo (YouTube, Instagram…)
+    #[serde(default)]
+    pub video: String,
     #[serde(default)]
     pub notes: String,
     #[serde(default)]
@@ -66,6 +69,7 @@ impl Default for Recipe {
             uses: 0,
             photo: String::new(),
             source: String::new(),
+            video: String::new(),
             notes: String::new(),
             prep: 0,
             cook: 0,

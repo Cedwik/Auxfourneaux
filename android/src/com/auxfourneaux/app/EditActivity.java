@@ -30,7 +30,7 @@ public class EditActivity extends Activity {
     private boolean isNew;
     private String photo;        // photo affichée (ancienne ou nouvelle)
     private String picked = "";  // nouvelle photo pas encore enregistrée
-    private EditText name, servings, ings, steps, notes, tags, prep, cook, rest;
+    private EditText name, servings, ings, steps, notes, tags, prep, cook, rest, source, video;
     private AutoCompleteTextView group, unit;
     private ImageView preview;
     private TextView photoBtn;
@@ -135,6 +135,15 @@ public class EditActivity extends Activity {
         notes = field(r.notes, "Ex. : plus le levain est fort, moins le goût est acide.", true);
         notes.setMinLines(3);
         body.addView(notes);
+
+        body.addView(label("Lien de la recette (Marmiton, site…)"));
+        source = field(r.source, "https://www.marmiton.org/…", false);
+        source.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        body.addView(source);
+        body.addView(label("Lien de la vidéo (YouTube, Instagram…)"));
+        video = field(r.video, "https://www.youtube.com/…", false);
+        video.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        body.addView(video);
 
         TextView save = Ui.button(this, "Enregistrer", true);
         body.addView(save, Ui.margins(this, -1, -2, 0, 24, 0, 0));
@@ -248,6 +257,10 @@ public class EditActivity extends Activity {
     private void save() {
         String n = name.getText().toString().trim();
         if (n.isEmpty()) { Toast.makeText(this, "Donnez un nom à la recette.", Toast.LENGTH_SHORT).show(); return; }
+        String src = Links.clean(source.getText().toString()), vid = Links.clean(video.getText().toString());
+        if (src == null || vid == null) { Toast.makeText(this, "Un lien doit commencer par http:// ou https://.", Toast.LENGTH_LONG).show(); return; }
+        r.source = src;
+        r.video = vid;
         int sv = 4;
         try { sv = Integer.parseInt(servings.getText().toString().trim()); } catch (Exception ignored) { }
         sv = Math.max(1, Math.min(99, sv));

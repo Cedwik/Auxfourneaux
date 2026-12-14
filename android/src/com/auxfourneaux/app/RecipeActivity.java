@@ -204,6 +204,7 @@ public class RecipeActivity extends Activity {
         dp.leftMargin = Ui.dp(this, 10);
         row.addView(del, dp);
         body.addView(row, Ui.margins(this, -1, -2, 0, 10, 0, 0));
+        links(body);
         if (Opts.on(this, Opts.JOURNAL)) journal(body); // le journal vient après tous les boutons, pour ne pas passer avant « Aux fourneaux »
         edit.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(RecipeActivity.this, EditActivity.class).putExtra("id", id)); }
@@ -257,6 +258,26 @@ public class RecipeActivity extends Activity {
     }
 
     // ---------- Journal ----------
+
+    /** Recette en vidéo et page d'origine : ouvertes dans l'appli qui convient (YouTube, Instagram, navigateur). */
+    private void links(LinearLayout body) {
+        if (r.video.isEmpty() && r.source.isEmpty()) return;
+        body.addView(section("Liens"));
+        if (!r.video.isEmpty()) body.addView(linkButton("Voir la recette en vidéo", r.video), Ui.margins(this, -1, -2, 0, 4, 0, 0));
+        if (!r.source.isEmpty()) body.addView(linkButton("Ouvrir la recette sur " + Links.site(r.source), r.source), Ui.margins(this, -1, -2, 0, 10, 0, 0));
+    }
+
+    private TextView linkButton(String title, final String url) {
+        TextView b = Ui.button(this, title, false);
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (Links.clean(url) == null || url.isEmpty()) return;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))); }
+                catch (Exception e) { Toast.makeText(RecipeActivity.this, "Aucune appli pour ouvrir ce lien.", Toast.LENGTH_SHORT).show(); }
+            }
+        });
+        return b;
+    }
 
     private void journal(LinearLayout body) {
         body.addView(section("Journal"));

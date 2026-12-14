@@ -136,6 +136,26 @@ pub fn synchro(d: &mut Data, body: &Value) -> Value {
 
     let old_photos: HashSet<String> = d.recipes.iter().filter_map(|r| photo_file(&r.photo)).collect();
 
+    // Une appli d'avant la 0.13 ne connaît pas le lien vidéo : on ne prend pas son absence pour un effacement.
+    let mut local = local.clone();
+    if let Some(Value::Array(list)) = local.get_mut("recipes") {
+        let known: HashMap<i64, String> = base
+            .get("recipes")
+            .and_then(|b| b.as_array())
+            .map(|a| a.iter().filter_map(|r| Some((r.get("id")?.as_i64()?, r.get("video")?.as_str()?.to_string()))).collect())
+            .unwrap_or_default();
+        for r in list.iter_mut() {
+            if let Value::Object(o) = r {
+                if !o.contains_key("video") {
+                    let id = o.get("id").and_then(|x| x.as_i64()).unwrap_or(0);
+                    let v = known.get(&id).cloned().or_else(|| d.recipes.iter().find(|x| x.id == id).map(|x| x.video.clone())).unwrap_or_default();
+                    o.insert("video".into(), Value::String(v));
+                }
+            }
+        }
+    }
+    let local = &local;
+
     d.recipes = merge3(
         &clean_recipes(list(base.get("recipes"))),
         &clean_recipes(list(local.get("recipes"))),

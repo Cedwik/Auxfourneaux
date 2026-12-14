@@ -177,6 +177,21 @@ try:
     check(p.sync() == 200, "synchro conflit")
     check([r["name"] for r in site()["recipes"] if r["id"] == site_id] == ["Tarte (téléphone)"], "conflit : le téléphone gagne")
 
+    # 5 bis. Appli d'avant la 0.13 (sans champ « video ») : le lien vidéo mis sur le site n'est pas effacé
+    http("PUT", "/api/recette", json.dumps({"id": site_id, "name": "Tarte (téléphone)", "video": "https://youtu.be/tarte", "lines": ["4 pommes"], "steps": []}).encode(),
+         "application/json", site=True)
+    check(p.sync() == 200, "synchro du lien vidéo")
+    rs = p.get("recipes", [])
+    for r in rs:
+        r.pop("video", None)
+    p.put("recipes", rs)
+    base = json.loads(p.read("sync_base.json"))
+    for r in base["recipes"]:
+        r.pop("video", None)
+    p.write("sync_base.json", json.dumps(base))
+    check(p.sync() == 200, "synchro d'une ancienne appli")
+    check([r["video"] for r in site()["recipes"] if r["id"] == site_id] == ["https://youtu.be/tarte"], "lien vidéo gardé malgré une ancienne appli")
+
     # 6. Données piégées venant du téléphone : nettoyées
     rs = p.get("recipes", [])
     rs.append({"id": 9, "name": "Piège", "photo": "../../etc/passwd", "source": "javascript:alert(1)", "servings": 5000})

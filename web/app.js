@@ -713,6 +713,7 @@ function shareText(r, ings) {
   if (r.tags.length) lines.push('Tags : ' + r.tags.join(', '));
   lines.push('', 'Ingrédients', ...(ings || r.ings).map(g => '- ' + ingText(g)), '', 'Étapes', ...r.steps.map((s, i) => (i + 1) + '. ' + s));
   if (r.notes) lines.push('', 'Notes', r.notes);
+  if (r.video) lines.push('', 'Vidéo : ' + r.video);
   if (r.source) lines.push('', 'Source : ' + r.source);
   return lines.join('\n');
 }
@@ -787,7 +788,9 @@ function viewRecipe(id) {
     meta,
     h('button', { class: 'btn primary big block', type: 'button', style: 'margin-bottom:14px', onclick: () => startCook(r.id, n) }, icon('flame'), 'Aux fourneaux'),
     h('div', { class: 'cols' }, left, right),
-    r.source ? h('p', { class: 'hint', style: 'margin-top:16px' }, 'Source : ', h('a', { href: r.source, target: '_blank', rel: 'noopener noreferrer', text: r.source.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60) })) : null);
+    r.video || r.source ? h('div', { class: 'btn-col no-print', style: 'margin-top:16px' },
+      r.video ? h('a', { class: 'btn block', href: r.video, target: '_blank', rel: 'noopener noreferrer' }, icon('play'), 'Voir la recette en vidéo') : null,
+      r.source ? h('a', { class: 'btn block', href: r.source, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir sur ' + r.source.replace(/^https?:\/\/(www\.)?/, '').split(/[/?#:]/)[0]) : null) : null);
   return shell(box, { back: '#/recettes', label: 'Recette', actions });
 }
 
@@ -836,13 +839,21 @@ function cookedDialog(r) {
 
 // ---------- Modifier / nouvelle recette ----------
 
+/** « marmiton.org/… » → « https://marmiton.org/… » ; vide si ce n'est pas un lien web. */
+function fixUrl(v) {
+  const u = (v || '').trim();
+  if (!u) return '';
+  if (/^https?:\/\//i.test(u)) return u;
+  return /^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(u) ? 'https://' + u : '';
+}
+
 function viewEdit(id) {
   let r, photoUrlImport = '';
-  if (id === 'nouvelle') r = { id: 0, name: '', servings: 4, unit: 'personnes', group: '', tags: [], ings: [], steps: [], notes: '', source: '', prep: 0, cook: 0, rest: 0, photo: '' };
+  if (id === 'nouvelle') r = { id: 0, name: '', servings: 4, unit: 'personnes', group: '', tags: [], ings: [], steps: [], notes: '', source: '', video: '', prep: 0, cook: 0, rest: 0, photo: '' };
   else if (id === 'import') {
     const d = S.draft;
     if (!d) { go('#/recettes'); return h('div'); }
-    r = { id: 0, name: d.name, servings: d.servings, unit: d.unit, group: d.group, tags: d.tags, lines: d.ings, steps: d.steps, notes: d.notes, source: d.source, prep: d.prep, cook: d.cook, rest: d.rest, photo: '' };
+    r = { id: 0, name: d.name, servings: d.servings, unit: d.unit, group: d.group, tags: d.tags, lines: d.ings, steps: d.steps, notes: d.notes, source: d.source, video: d.video || '', prep: d.prep, cook: d.cook, rest: d.rest, photo: '' };
     photoUrlImport = d.image || '';
     const same = S.data.recipes.find(x => norm(x.name).trim() === norm(d.name).trim());
     if (same) r.replaceHint = same.id;
@@ -862,7 +873,9 @@ function viewEdit(id) {
     ings: h('textarea', { rows: 8, placeholder: '200 g farine\n3 œufs\n1 pincée de sel', value: (r.lines || r.ings.map(rawIng)).join('\n') }),
     steps: h('textarea', { rows: 8, placeholder: 'Une étape par ligne', value: r.steps.join('\n') }),
     notes: h('textarea', { rows: 4, value: r.notes }),
-    source: h('input', { type: 'url', value: r.source, placeholder: 'https://…' }),
+    // type texte (et non url) : on accepte « marmiton.org/… » sans https, complété par fixUrl
+    source: h('input', { type: 'text', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', value: r.source, placeholder: 'https://www.marmiton.org/…' }),
+    video: h('input', { type: 'text', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', value: r.video || '', placeholder: 'https://www.youtube.com/…' }),
     photo: h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/gif' }),
   };
   const groups = [...new Set(['Entrées', 'Plats', 'Desserts', ...S.data.recipes.map(x => x.group).filter(Boolean)])];
@@ -888,7 +901,7 @@ function viewEdit(id) {
       prep: +f.prep.value || 0, cook: +f.cook.value || 0, rest: +f.rest.value || 0,
       lines: f.ings.value.split('\n').map(x => x.replace(/^\s*[-•·*–]\s*/, '').trim()).filter(Boolean),
       steps: f.steps.value.split('\n').map(x => x.replace(/^\s*(\d+\s*[.)]|[-•·*–])\s*/, '').trim()).filter(Boolean),
-      notes: f.notes.value, source: f.source.value.trim(), photoUrl: photoUrlImport && !file ? photoUrlImport : '',
+      notes: f.notes.value, source: fixUrl(f.source.value), video: fixUrl(f.video.value), photoUrl: photoUrlImport && !file ? photoUrlImport : '',
     };
     try {
       const j = await api('PUT', '/api/recette', body);
@@ -909,7 +922,8 @@ function viewEdit(id) {
   field('Ingrédients (un par ligne)', f.ings),
   field('Étapes (une par ligne)', f.steps),
   field('Notes', f.notes),
-  field('Lien d\'origine', f.source),
+  field('Lien de la recette (Marmiton, site…)', f.source),
+  field('Lien de la vidéo (YouTube, Instagram…)', f.video),
   photoBox, err,
   h('div', { class: 'btn-row' }, h('button', { class: 'btn', type: 'button', onclick: () => history.back() }, 'Annuler'), save),
   h('datalist', { id: 'groups' }, groups.map(g => h('option', { value: g }))),

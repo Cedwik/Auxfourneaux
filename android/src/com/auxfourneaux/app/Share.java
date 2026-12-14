@@ -34,6 +34,7 @@ final class Share {
             for (int i = 0; i < r.steps.size(); i++) sb.append(i + 1).append(". ").append(r.steps.get(i)).append('\n');
         }
         if (!r.notes.isEmpty()) sb.append("\n*Notes*\n").append(r.notes).append('\n');
+        if (!r.video.isEmpty()) sb.append("\nVidéo : ").append(r.video).append('\n');
         if (!r.source.isEmpty()) sb.append("\nSource : ").append(r.source).append('\n');
         return sb.toString().trim();
     }

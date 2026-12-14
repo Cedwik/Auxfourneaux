@@ -108,6 +108,10 @@ pub fn sanitize_recipe(r: &mut Recipe) {
     if !r.source.is_empty() && fetch::check_url(&r.source).is_err() {
         r.source.clear();
     }
+    r.video = cut(&r.video, 2000);
+    if !r.video.is_empty() && fetch::check_url(&r.video).is_err() {
+        r.video.clear();
+    }
     r.prep = r.prep.clamp(0, 100_000);
     r.cook = r.cook.clamp(0, 100_000);
     r.rest = r.rest.clamp(0, 100_000);
@@ -142,6 +146,7 @@ fn recipe_from(v: &Value) -> Recipe {
         servings: i(v, "servings"),
         unit: s(v, "unit", 40),
         source: s(v, "source", 2000),
+        video: s(v, "video", 2000),
         notes: s(v, "notes", 20000),
         prep: i(v, "prep"),
         cook: i(v, "cook"),
@@ -480,6 +485,7 @@ fn route(req: &Req, data: &Mutex<Data>) -> Result<Resp, Resp> {
                     servings: dr.servings,
                     unit: dr.unit,
                     source: dr.source,
+                    video: dr.video,
                     notes: dr.notes,
                     prep: dr.prep,
                     cook: dr.cook,

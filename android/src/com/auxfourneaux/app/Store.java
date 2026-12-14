@@ -20,7 +20,8 @@ final class Store {
         int servings = 4;
         String yieldUnit = "personnes";   // « personnes », « crêpes », « pains »…
         String photo = "";
-        String source = "";   // lien d'origine (recette importée)
+        String source = "";   // lien d'origine (recette importée, Marmiton…)
+        String video = "";    // lien de la recette en vidéo (YouTube, Instagram…)
         String notes = "";
         int prep, cook, rest;             // temps en minutes (0 = pas indiqué)
         int total() { return prep + cook + rest; }
@@ -100,6 +101,7 @@ final class Store {
                 r.uses = o.optInt("uses");
                 r.photo = o.optString("photo", "");
                 r.source = o.optString("source", "");
+                r.video = o.optString("video", "");
                 r.notes = o.optString("notes", "");
                 r.prep = o.optInt("prep", 0);
                 r.cook = o.optInt("cook", 0);
@@ -129,7 +131,7 @@ final class Store {
                 for (String t : r.tags) tg.put(t);
                 a.put(new JSONObject().put("id", r.id).put("name", r.name).put("servings", r.servings).put("unit", r.yieldUnit)
                         .put("fav", r.fav).put("lastUsed", r.lastUsed).put("uses", r.uses)
-                        .put("photo", r.photo).put("source", r.source).put("notes", r.notes).put("prep", r.prep).put("cook", r.cook).put("rest", r.rest).put("group", r.group).put("tags", tg).put("ings", ig).put("steps", st));
+                        .put("photo", r.photo).put("source", r.source).put("video", r.video).put("notes", r.notes).put("prep", r.prep).put("cook", r.cook).put("rest", r.rest).put("group", r.group).put("tags", tg).put("ings", ig).put("steps", st));
             }
             write(c, "recipes.json", a.toString());
         } catch (Exception ignored) { }
@@ -167,6 +169,7 @@ final class Store {
         r.servings = res.servings;
         r.yieldUnit = res.yieldUnit;
         r.source = res.source;
+        r.video = res.video;
         r.notes = res.notes;
         r.prep = res.prep;
         r.cook = res.cook;
