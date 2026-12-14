@@ -10,6 +10,7 @@ mod api;
 mod backup;
 mod fetch;
 mod ideas;
+mod minuteurs;
 mod parser;
 mod qty;
 mod reference;

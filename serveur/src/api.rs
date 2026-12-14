@@ -320,6 +320,53 @@ fn route(req: &Req, data: &Mutex<Data>) -> Result<Resp, Resp> {
     Ok(match (m, a, b, c) {
         ("GET", "tout", None, _) => Resp::ok(everything(&lock(data))),
         ("GET", "rev", None, _) => Resp::ok(json!({ "rev": lock(data).rev })),
+        // minuteurs en cours, partagés entre le casque, le téléphone et le site
+        ("GET", "minuteurs", None, _) => {
+            let now = now_ms();
+            let mut d = lock(data);
+            if crate::minuteurs::oublier(&mut d.timers, now) {
+                d.save_timers();
+            }
+            let list: Vec<Value> = d.timers.iter().map(|t| crate::minuteurs::vue(t, now)).collect();
+            Resp::ok(json!({ "maintenant": now, "minuteurs": list }))
+        }
+        ("POST", "minuteurs", Some(id), None) => {
+            let v = req.json()?;
+            let now = now_ms();
+            let mut d = lock(data);
+            crate::minuteurs::oublier(&mut d.timers, now);
+            d.timers_gone.retain(|_, t| now - *t < crate::minuteurs::OUBLI_ARRET_MS);
+            // arrêté sur un autre appareil : 410, l'appareil en retard le ferme au lieu de le recréer
+            if d.timers_gone.contains_key(id) {
+                return Err(Resp::err(410, "Ce minuteur a été arrêté sur un autre appareil."));
+            }
+            let ancien = d.timers.iter().find(|t| t.id == id).map(|t| t.maj);
+            if ancien.is_none() && d.timers.len() >= crate::minuteurs::MAX {
+                return Err(Resp::err(400, "Trop de minuteurs en même temps."));
+            }
+            let t = crate::minuteurs::recu(id, &v, now, ancien.unwrap_or(0)).map_err(|e| Resp::err(400, &e))?;
+            let vue = crate::minuteurs::vue(&t, now);
+            match d.timers.iter_mut().find(|x| x.id == id) {
+                Some(x) => *x = t,
+                None => d.timers.push(t),
+            }
+            d.save_timers();
+            Resp::ok(vue)
+        }
+        ("DELETE", "minuteurs", Some(id), None) => {
+            if !crate::minuteurs::id_valide(id) {
+                return Err(Resp::err(400, "Identifiant de minuteur incorrect."));
+            }
+            let mut d = lock(data);
+            let now = now_ms();
+            d.timers_gone.retain(|_, t| now - *t < crate::minuteurs::OUBLI_ARRET_MS);
+            if d.timers_gone.len() < 1000 {
+                d.timers_gone.insert(id.to_string(), now);
+            }
+            d.timers.retain(|t| t.id != id);
+            d.save_timers();
+            Resp::ok(json!({ "ok": true }))
+        }
         ("GET", "reference", None, _) => Resp::ok(reference::all()),
         ("GET", "convertir", None, _) => {
             let v: f64 = req.param("v").and_then(|x| x.replace(',', ".").parse().ok()).filter(|x: &f64| x.is_finite()).unwrap_or(0.0);

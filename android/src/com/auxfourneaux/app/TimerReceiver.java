@@ -11,10 +11,21 @@ public class TimerReceiver extends BroadcastReceiver {
             CANCEL = "com.auxfourneaux.app.TIMER_CANCEL",
             PAUSE = "com.auxfourneaux.app.TIMER_PAUSE",
             RESUME = "com.auxfourneaux.app.TIMER_RESUME",
-            STIR = "com.auxfourneaux.app.TIMER_STIR";
+            STIR = "com.auxfourneaux.app.TIMER_STIR",
+            POLL = "com.auxfourneaux.app.TIMER_POLL";
 
     @Override
-    public void onReceive(Context c, Intent i) {
+    public void onReceive(final Context c, Intent i) {
+        if (POLL.equals(i.getAction())) {
+            // minuteurs partagés avec le casque : un tour d'échange avec le site, hors du fil principal
+            final PendingResult pr = goAsync();
+            new Thread(new Runnable() {
+                public void run() {
+                    try { SharedTimers.tick(c.getApplicationContext()); } finally { pr.finish(); }
+                }
+            }).start();
+            return;
+        }
         long id = i.getLongExtra("id", -1);
         if (id < 0) return;
         if (FIRE.equals(i.getAction())) Timers.fire(c, id);

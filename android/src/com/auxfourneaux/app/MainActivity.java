@@ -157,6 +157,9 @@ public class MainActivity extends Activity {
         render(); // relit aussi la liste, qui a pu être modifiée depuis le widget
         syncTick.run();
         Update.check(this, false); // nouvelle version de l'appli sur le Zima ?
+        // minuteurs partagés avec le casque : relus toutes les 4 s tant que l'appli est à l'écran
+        SharedTimers.onChange = new Runnable() { public void run() { if (!isFinishing()) render(); } };
+        SharedTimers.foreground(this);
     }
 
     // Mise à jour automatique avec le site : tout de suite si on a changé quelque chose, sinon toutes les 15 s si le site a bougé.
@@ -240,6 +243,8 @@ public class MainActivity extends Activity {
         tick.removeCallbacks(tickRun);
         tick.removeCallbacks(syncTick);
         Sync.auto(this, true, null); // envoie au site ce qui a changé
+        SharedTimers.onChange = null;
+        SharedTimers.background(this);
         super.onPause();
     }
 

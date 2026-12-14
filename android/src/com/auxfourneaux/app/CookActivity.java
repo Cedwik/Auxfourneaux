@@ -500,6 +500,7 @@ public class CookActivity extends Activity {
         listenHands();
         resumed = true;
         if (voice) startVoice();
+        SharedTimers.foreground(this); // l'écran se met à jour tout seul : il relit la liste à chaque seconde
     }
 
     @Override
@@ -511,6 +512,7 @@ public class CookActivity extends Activity {
         gesture.reset();
         resumed = false;
         stopVoice(); // le micro est coupé dès qu'on quitte l'écran cuisine
+        SharedTimers.background(this);
         super.onPause();
     }
 

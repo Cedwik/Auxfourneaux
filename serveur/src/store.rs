@@ -195,6 +195,10 @@ pub struct Data {
     pub journal: Vec<Entry>,
     pub week: Week,
     pub settings: Value,
+    /// minuteurs en cours, partagés entre appareils (hors synchronisation et hors révision)
+    pub timers: Vec<crate::minuteurs::Timer>,
+    /// minuteurs arrêtés (id → heure) : un appareil en retard ne peut pas les faire revenir (gardés 2 h)
+    pub timers_gone: std::collections::HashMap<String, i64>,
 }
 
 fn read_json<T: DeserializeOwned>(p: &Path) -> Option<T> {
@@ -234,7 +238,15 @@ impl Data {
             journal: read_json(&dir.join("journal.json")).unwrap_or_default(),
             week: read_json(&dir.join("week.json")).unwrap_or_default(),
             settings,
+            timers: read_json(&dir.join("minuteurs.json")).unwrap_or_default(),
+            timers_gone: read_json(&dir.join("minuteurs-arretes.json")).unwrap_or_default(),
         }
+    }
+
+    /// Enregistre les minuteurs (sans toucher au numéro de révision : ils changent trop souvent).
+    pub fn save_timers(&self) {
+        self.write_file("minuteurs.json", &self.timers);
+        self.write_file("minuteurs-arretes.json", &self.timers_gone);
     }
 
     pub fn dir(&self) -> &Path {

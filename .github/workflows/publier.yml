@@ -21,12 +21,13 @@ jobs:
           cd serveur && cargo build --release --locked && cd ..
           python3 -m http.server 8460 --bind 127.0.0.1 --directory tests/pages &
           # deux serveurs vides : un pour la synchronisation, un pour les autres contrôles
-          for p in 8450 8451 8452; do
+          for p in 8450 8451 8452 8453; do
             FOURNEAUX_CODE=code-essai-123 FOURNEAUX_DATA=$RUNNER_TEMP/data-$p FOURNEAUX_PORT=$p FOURNEAUX_WEB=web AF_BUILD=5 \
               FOURNEAUX_APK=android/apk/Aux-Fourneaux.apk FOURNEAUX_TEST_RESEAU_LOCAL=1 serveur/target/release/auxfourneaux-serveur &
           done
           sleep 2
           python3 tests/test_comptes.py http://127.0.0.1:8452 code-essai-123
+          python3 tests/test_minuteurs.py http://127.0.0.1:8453 code-essai-123
           python3 tests/test_synchro.py http://127.0.0.1:8451 code-essai-123
           python3 tests/test_serveur.py http://127.0.0.1:8450 code-essai-123
       - name: Syntaxe du site

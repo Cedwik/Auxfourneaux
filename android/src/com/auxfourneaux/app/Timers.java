@@ -26,7 +26,11 @@ final class Timers {
         long id; String label; long end;
         long left; // > 0 : en pause, avec ce temps restant (ms) ; end n'a alors plus de sens
         long dur; int stirs, stirDone; // durée totale (ms), remuages prévus, remuages déjà rappelés
+        // partage avec le casque par le site (voir SharedTimers)
+        String sid = "", sig = ""; long maj; boolean known;
         boolean paused() { return left > 0; }
+        /** Ce qui compte pour le partage : s'il change, le minuteur est renvoyé au site. */
+        String signature() { return label + "|" + dur / 1000 + "|" + (paused() ? "pause|" + left / 1000 : "tourne|" + end / 1000); }
         /** Heure du prochain remuage (les remuages sont répartis à intervalles égaux), 0 s'il n'y en a plus. */
         long nextStir() {
             if (stirDone >= stirs || dur <= 0) return 0;
@@ -50,17 +54,22 @@ final class Timers {
                 t.dur = o.optLong("dur", 0);
                 t.stirs = o.optInt("stirs", 0);
                 t.stirDone = o.optInt("stirDone", 0);
+                t.sid = o.optString("sid", "");
+                t.sig = o.optString("sig", "");
+                t.maj = o.optLong("maj", 0);
+                t.known = o.optBoolean("known", false);
                 out.add(t);
             }
         } catch (Exception ignored) { }
         return out;
     }
 
-    private static void save(Context c, ArrayList<T> list) {
+    static void save(Context c, ArrayList<T> list) {
         try {
             JSONArray a = new JSONArray();
             for (T t : list) a.put(new JSONObject().put("id", t.id).put("label", t.label).put("end", t.end).put("left", t.left)
-                    .put("dur", t.dur).put("stirs", t.stirs).put("stirDone", t.stirDone));
+                    .put("dur", t.dur).put("stirs", t.stirs).put("stirDone", t.stirDone)
+                    .put("sid", t.sid).put("sig", t.sig).put("maj", t.maj).put("known", t.known));
             c.getSharedPreferences("timers", 0).edit().putString("list", a.toString()).apply();
         } catch (Exception ignored) { }
     }
@@ -75,16 +84,65 @@ final class Timers {
         t.dur = secs * 1000L;
         t.end = System.currentTimeMillis() + t.dur;
         t.stirs = Math.max(0, stirs);
+        t.sid = SharedTimers.newId();
         ArrayList<T> list = list(c);
         list.add(t);
         save(c, list);
         schedule(c, t);
         showRunning(c, t);
+        SharedTimers.soon(c);
     }
 
-    static synchronized void cancel(Context c, long id) {
+    /** Minuteur venu du casque (ou du site) : créé ici tel qu'il est là-bas, sans être renvoyé. */
+    static synchronized long addShared(Context c, String sid, String label, long durMs, long end, long left, long maj) {
+        T t = new T();
+        t.id = Store.nextId();
+        t.label = label;
+        t.dur = durMs;
+        t.end = end;
+        t.left = left;
+        t.sid = sid;
+        t.maj = maj;
+        t.known = true;
+        t.sig = t.signature();
         ArrayList<T> list = list(c);
-        for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).id == id) list.remove(i);
+        list.add(t);
+        save(c, list);
+        if (t.paused()) showPaused(c, t);
+        else { schedule(c, t); showRunning(c, t); }
+        return t.id;
+    }
+
+    /** Changement venu du casque pour un minuteur déjà ici : nouvelle fin, pause ou reprise. */
+    static synchronized void applyShared(Context c, String sid, String label, long durMs, long end, long left, long maj) {
+        ArrayList<T> list = list(c);
+        for (T t : list) if (sid.equals(t.sid)) {
+            ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(firePi(c, t.id));
+            ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(stirPi(c, t.id));
+            t.label = label;
+            t.dur = durMs;
+            t.end = end;
+            t.left = left;
+            t.maj = maj;
+            t.known = true;
+            t.sig = t.signature();
+            save(c, list);
+            if (t.paused()) showPaused(c, t);
+            else { schedule(c, t); showRunning(c, t); }
+            return;
+        }
+    }
+
+    static void cancel(Context c, long id) { cancel(c, id, false); }
+
+    /** fromSite : arrêté sur le casque, rien à retirer du site. */
+    static synchronized void cancel(Context c, long id, boolean fromSite) {
+        ArrayList<T> list = list(c);
+        for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).id == id) {
+            T t = list.remove(i);
+            // toujours noté, même pas encore envoyé : son premier envoi peut être en route
+            if (!fromSite && !t.sid.isEmpty()) SharedTimers.closed(c, t.sid);
+        }
         save(c, list);
         ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(firePi(c, id));
         ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(stirPi(c, id));
@@ -101,6 +159,7 @@ final class Timers {
             ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(firePi(c, id));
             ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(stirPi(c, id));
             showPaused(c, t);
+            SharedTimers.soon(c);
             return;
         }
     }
@@ -114,6 +173,7 @@ final class Timers {
             save(c, list);
             schedule(c, t);
             showRunning(c, t);
+            SharedTimers.soon(c);
             return;
         }
     }
@@ -207,6 +267,7 @@ final class Timers {
         if (found == null) return;
         if (found.paused()) { list.add(found); save(c, list); return; } // une alarme en retard ne fait pas sonner un minuteur en pause
         save(c, list);
+        if (!found.sid.isEmpty()) SharedTimers.ringing(c, found.id, found.sid, found.label, found.dur, found.known, found.maj);
         ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(firePi(c, id));
         ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(stirPi(c, id));
         nm(c).cancel(notifId(id) + 1);
@@ -229,7 +290,35 @@ final class Timers {
         nm(c).notify(notifId(id), n);
     }
 
-    static void stop(Context c, long id) { nm(c).cancel(notifId(id)); }
+    /** Arrêt de la sonnerie : le minuteur est arrêté partout (retiré du site). */
+    static void stop(Context c, long id) {
+        nm(c).cancel(notifId(id));
+        SharedTimers.stopped(c, id, false);
+    }
+
+    /** Arrêté sur le casque : on coupe seulement la sonnerie ici. */
+    static void stopQuiet(Context c, long id) { nm(c).cancel(notifId(id)); }
+
+    /** Sonnerie d'un minuteur terminé ailleurs (casque) que le téléphone ne connaissait pas. */
+    static void ringRemote(Context c, long id, String label) {
+        channels(c);
+        PendingIntent stop = PendingIntent.getBroadcast(c, notifId(id),
+                new Intent(c, TimerReceiver.class).setAction(TimerReceiver.STOP).putExtra("id", id),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(c, CH_END)
+                .setSmallIcon(R.drawable.ic_timer)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentTitle("Minuteur terminé")
+                .setContentText(label)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setContentIntent(stop)
+                .setDeleteIntent(stop)
+                .setAutoCancel(true)
+                .addAction(new Notification.Action.Builder(null, "Arrêter", stop).build())
+                .build();
+        n.flags |= Notification.FLAG_INSISTENT;
+        nm(c).notify(notifId(id), n);
+    }
 
     static boolean exactAllowed(Context c) {
         if (Build.VERSION.SDK_INT < 31) return true;
@@ -276,7 +365,8 @@ final class Timers {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static int notifId(long id) { return (int) ((id / 1000) % 100000) * 4 + 1000; }
+    /** id = millisecondes × 1000 + compteur : le compteur compte aussi (deux minuteurs reçus dans la même milliseconde). */
+    private static int notifId(long id) { return (int) (((id / 1000) % 100000) * 1000 + id % 1000) * 4 + 1000; }
 
     private static NotificationManager nm(Context c) {
         return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
