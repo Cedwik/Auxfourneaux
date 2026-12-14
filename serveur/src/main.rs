@@ -295,9 +295,15 @@ fn me(who: &Who, app: &App) -> Value {
     let owner_account = lock(&app.accounts).owners() > 0;
     match &who.account {
         Some(a) => json!({ "id": a.id, "name": a.name, "role": a.role, "photo": a.photo, "account": true }),
-        None => json!({ "id": "", "name": "Propriétaire", "role": who.role, "photo": false, "account": false, "ownerAccountExists": owner_account }),
+        None => {
+            let photo = lock(&app.accounts).photo_path(CODE_PHOTO).exists();
+            json!({ "id": CODE_PHOTO, "name": "Propriétaire", "role": who.role, "photo": photo, "account": false, "ownerAccountExists": owner_account })
+        }
     }
 }
+
+/// Photo du propriétaire entré par le code (les id de comptes sont en hexadécimal, pas de collision possible).
+const CODE_PHOTO: &str = "code";
 
 fn body_limit(path: &str) -> u64 {
     if path == "/api/sauvegarde" {
@@ -396,15 +402,19 @@ fn account_route(app: &App, who: &Who, token: &str, method: &str, path: &str, bo
             r
         }
         ("PUT", "/api/moi/photo") => {
-            let Some(a) = &who.account else { return Some(Resp::err(400, "Créez d'abord votre compte.")) };
+            let id = match &who.account {
+                Some(a) => a.id.clone(),
+                None if who.role == accounts::OWNER => CODE_PHOTO.to_string(),
+                None => return Some(Resp::err(403, "Action réservée au propriétaire.")),
+            };
             if fetch::image_ext(body).is_none() || body.len() as u64 > fetch::IMAGE_MAX {
                 return Some(Resp::err(400, "Ce fichier n'est pas une photo (JPEG, PNG, WebP ou GIF, 8 Mo au plus)."));
             }
             let mut acc = lock(&app.accounts);
-            if std::fs::write(acc.photo_path(&a.id), body).is_err() {
+            if std::fs::write(acc.photo_path(&id), body).is_err() {
                 return Some(Resp::err(500, "Enregistrement impossible."));
             }
-            if let Some(x) = acc.list.iter_mut().find(|x| x.id == a.id) {
+            if let Some(x) = acc.list.iter_mut().find(|x| x.id == id) {
                 x.photo = true;
             }
             acc.save();
@@ -412,10 +422,14 @@ fn account_route(app: &App, who: &Who, token: &str, method: &str, path: &str, bo
             Resp::ok(me(&app.who(token, false).unwrap_or(who.clone()), app))
         }
         ("DELETE", "/api/moi/photo") => {
-            let Some(a) = &who.account else { return Some(Resp::err(400, "Pas de compte.")) };
+            let id = match &who.account {
+                Some(a) => a.id.clone(),
+                None if who.role == accounts::OWNER => CODE_PHOTO.to_string(),
+                None => return Some(Resp::err(403, "Action réservée au propriétaire.")),
+            };
             let mut acc = lock(&app.accounts);
-            let _ = std::fs::remove_file(acc.photo_path(&a.id));
-            if let Some(x) = acc.list.iter_mut().find(|x| x.id == a.id) {
+            let _ = std::fs::remove_file(acc.photo_path(&id));
+            if let Some(x) = acc.list.iter_mut().find(|x| x.id == id) {
                 x.photo = false;
             }
             acc.save();
@@ -479,7 +493,7 @@ fn account_route(app: &App, who: &Who, token: &str, method: &str, path: &str, bo
         ("GET", p) if p.starts_with("/api/photo-compte/") => {
             let id = &p[18..];
             let acc = lock(&app.accounts);
-            if acc.get(id).is_none() {
+            if id != CODE_PHOTO && acc.get(id).is_none() {
                 return Some(Resp::err(404, "Introuvable."));
             }
             match std::fs::read(acc.photo_path(id)) {

@@ -415,8 +415,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { ch
 
 // ---------- Navigation ----------
 
-const TABS = [['', 'Ce soir', 'flame'], ['recettes', 'Recettes', 'book'], ['courses', 'Courses', 'cart'], ['cuisine', 'Cuisine', 'pot']];
-const HEAD = { '': 'Aux Fourneaux · Ce soir', recettes: 'Mes recettes', courses: 'Mes courses', cuisine: 'En cuisine' };
+const TABS = [['', 'Accueil', 'flame'], ['recettes', 'Recettes', 'book'], ['courses', 'Courses', 'cart'], ['cuisine', 'Cuisine', 'pot']];
+const HEAD = { '': 'Aux Fourneaux', recettes: 'Mes recettes', courses: 'Mes courses', cuisine: 'En cuisine' };
 
 function route() {
   const raw = location.hash.replace(/^#\/?/, '');
@@ -479,16 +479,16 @@ function viewTonight() {
   box.append(timersCard() || '');
   const pick = pickState();
   const pickRecipe = pick && pick.recipe ? recipe(pick.recipe) : null;
-  const hero = h('section', { class: 'hero', 'aria-label': 'Repas du soir' }, h('div', { class: 'label', text: 'Qu\'est-ce qu\'on mange ?' }));
+  const hero = h('section', { class: 'hero', 'aria-label': 'Idée de repas' });
   if (!d.dishes.length) {
-    hero.append(h('div', { class: 'why', style: 'margin-top:12px', text: 'Ajoutez d\'abord vos plats habituels.' }),
+    hero.append(h('div', { class: 'dish', text: 'Qu\'est-ce qu\'on mange\u00a0?' }), h('div', { class: 'why', style: 'margin-top:12px', text: 'Ajoutez d\'abord vos plats habituels.' }),
       h('div', { class: 'btn-col' }, h('a', { class: 'btn primary big block', href: '#/plats' }, 'Ajouter mes plats')));
   } else if (!pick) {
-    hero.append(h('div', { class: 'dish', text: 'Ce soir ?' }),
+    hero.append(h('div', { class: 'dish', text: 'Qu\'est-ce qu\'on mange\u00a0?' }),
       h('div', { class: 'why', text: 'Laissez le hasard choisir parmi vos ' + plural(d.dishes.length, 'plat habituel', 'plats habituels') + '.' }),
       h('div', { class: 'btn-col' }, h('button', { class: 'btn primary big block', type: 'button', onclick: () => act(roll) }, icon('dice'), 'Tirer au sort')));
   } else {
-    hero.append(h('div', { class: 'dish', text: pick.name }),
+    hero.append(h('div', { class: 'label', text: 'Qu\'est-ce qu\'on mange\u00a0?' }), h('div', { class: 'dish', text: pick.name }),
       h('div', { class: 'why', text: pickRecipe ? timeTag(pickRecipe) || 'Recette liée' : 'Pas de recette liée à ce plat' }));
     const col = h('div', { class: 'btn-col' });
     if (pickRecipe) {
@@ -1301,7 +1301,7 @@ function viewDishes() {
   const d = S.data;
   const mode = settings().dishSort || 0;
   const box = h('div', {}, h('h1', { class: 'title', text: 'Mes plats habituels' }),
-    h('p', { class: 'hint', text: 'Le tirage au sort de « Ce soir » et le menu de la semaine piochent dans cette liste. Un plat choisi n\'est pas re-proposé pendant 5 jours.' }));
+    h('p', { class: 'hint', text: 'Le tirage au sort de l\'accueil et le menu de la semaine piochent dans cette liste. Un plat choisi n\'est pas re-proposé pendant 5 jours.' }));
   const addInp = h('input', { type: 'text', placeholder: 'Ex. : Spaghetti bolo', maxlength: 120, 'aria-label': 'Nouveau plat' });
   const add = () => {
     const n = addInp.value.trim(); if (!n) return;
@@ -1552,13 +1552,25 @@ async function showInvitation(token) {
   setTimeout(() => name.focus(), 30);
 }
 
+/** Boutons « Ajouter / Changer la photo » et « Retirer » de la photo de profil. */
+function photoButtons(me) {
+  const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/gif', hidden: true, onchange: async () => {
+    const f = file.files[0]; if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast('Photo trop grosse (8 Mo au plus).'); return; }
+    act(async () => { S.me = await api('PUT', '/api/moi/photo', f, true); S.photoV = Date.now(); });
+  } });
+  return h('div', { class: 'row', style: 'margin-bottom:14px' }, h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, me.photo ? 'Changer la photo' : 'Ajouter une photo'),
+    me.photo ? h('button', { class: 'btn ghost', type: 'button', onclick: () => act(async () => { S.me = await api('DELETE', '/api/moi/photo'); S.photoV = Date.now(); }) }, 'Retirer') : null, file);
+}
+
 function accountSection() {
   const me = S.me;
   const out = [h('h2', { style: 'font-size:20px;margin-bottom:12px', text: 'Compte' })];
   const logout = h('button', { class: 'btn block', type: 'button', onclick: async () => { try { await api('POST', '/api/deconnexion', {}); } catch (e) { /* rien */ } S.data = null; S.me = null; showLogin(); } }, icon('logout'), 'Se déconnecter');
   if (!me.account) {
     // entré par le code d'accès
-    out.push(h('div', { class: 'row', style: 'margin-bottom:12px' }, avatar(56, true), h('div', {}, h('b', { text: 'Propriétaire' }), h('div', { class: 'muted small', text: 'Entré avec le code d\'accès' }))));
+    out.push(h('div', { class: 'row', style: 'margin-bottom:10px' }, avatar(72, true), h('div', {}, h('b', { style: 'font-size:19px', text: 'Propriétaire' }), h('div', { class: 'muted small', text: 'Entré avec le code d\'accès' }))),
+      photoButtons(me));
     if (!me.ownerAccountExists) {
       const n = h('input', { type: 'text', maxlength: 40, autocomplete: 'username' });
       const p1 = h('input', { type: 'password', autocomplete: 'new-password' });
@@ -1570,15 +1582,9 @@ function accountSection() {
     } else out.push(h('p', { class: 'hint', text: 'Pour gérer votre profil, déconnectez-vous puis entrez avec votre nom et votre mot de passe.' }));
     out.push(h('div', { style: 'margin-top:14px' }, logout));
   } else {
-    const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/gif', hidden: true, onchange: async () => {
-      const f = file.files[0]; if (!f) return;
-      if (f.size > 8 * 1024 * 1024) { toast('Photo trop grosse (8 Mo au plus).'); return; }
-      act(async () => { S.me = await api('PUT', '/api/moi/photo', f, true); S.photoV = Date.now(); });
-    } });
     out.push(h('div', { class: 'row', style: 'margin-bottom:10px' }, avatar(72, true),
       h('div', { class: 'grow' }, h('b', { style: 'font-size:19px', text: me.name }), h('div', { class: 'muted small', text: ROLES[me.role] }))),
-      h('div', { class: 'row', style: 'margin-bottom:14px' }, h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, me.photo ? 'Changer la photo' : 'Ajouter une photo'),
-        me.photo ? h('button', { class: 'btn ghost', type: 'button', onclick: () => act(async () => { S.me = await api('DELETE', '/api/moi/photo'); }) }, 'Retirer') : null), file);
+      photoButtons(me));
     const n = h('input', { type: 'text', value: me.name, maxlength: 40 });
     out.push(h('form', { onsubmit: e => { e.preventDefault(); act(async () => { S.me = await api('PUT', '/api/moi', { nom: n.value }); }, () => toast('Nom enregistré.')); } },
       field('Nom', n), h('button', { class: 'btn', type: 'submit' }, 'Enregistrer le nom')));
