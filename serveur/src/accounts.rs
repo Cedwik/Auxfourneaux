@@ -39,6 +39,9 @@ pub struct Accounts {
     pub list: Vec<Account>,
     #[serde(default)]
     pub invites: Vec<Invite>,
+    /// cuisines que leur titulaire laisse voir aux autres comptes (« principale » ou id du compte)
+    #[serde(default)]
+    pub partages: Vec<String>,
     #[serde(skip)]
     file: PathBuf,
 }
@@ -183,6 +186,18 @@ impl Accounts {
         self.invites.retain(|i| i.hash != inv.hash);
         self.save();
         Ok(a)
+    }
+
+    pub fn is_shared(&self, kitchen: &str) -> bool {
+        self.partages.iter().any(|k| k == kitchen)
+    }
+
+    pub fn set_shared(&mut self, kitchen: &str, on: bool) {
+        self.partages.retain(|k| k != kitchen);
+        if on {
+            self.partages.push(kitchen.to_string());
+        }
+        self.save();
     }
 
     pub fn photo_path(&self, id: &str) -> PathBuf {

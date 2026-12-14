@@ -256,6 +256,31 @@ fn download_photo(dir: &std::path::Path, url: &str, id: i64) -> Option<String> {
     Some(format!("photos/{file}"))
 }
 
+/// Copie une recette d'une autre cuisine (avec sa photo) ; renvoie la nouvelle recette.
+pub fn copy_recipe(mut r: Recipe, src_dir: &std::path::Path, dst: &mut Data) -> Result<Recipe, Resp> {
+    if dst.recipes.len() >= 5000 {
+        return Err(Resp::err(400, "Trop de recettes."));
+    }
+    r.id = next_id();
+    r.fav = false;
+    r.last_used = 0;
+    r.uses = 0;
+    let old = std::mem::take(&mut r.photo);
+    if let Some(f) = backup::photo_file(&old) {
+        if let Ok(b) = std::fs::read(src_dir.join("photos").join(&f)) {
+            if let Some(ext) = fetch::image_ext(&b) {
+                let file = format!("r{}.{ext}", r.id);
+                if std::fs::write(dst.photo_path(&file), &b).is_ok() {
+                    r.photo = format!("photos/{file}");
+                }
+            }
+        }
+    }
+    dst.recipes.push(r.clone());
+    dst.save_recipes();
+    Ok(r)
+}
+
 fn remove_photo(d: &Data, photo: &str) {
     if let Some(f) = backup::photo_file(photo) {
         if !d.recipes.iter().any(|r| r.photo == photo) {

@@ -122,7 +122,7 @@ async function act(fn, after) {
 const settings = () => S.data.settings;
 const canEdit = () => !S.me || S.me.role !== 'lecture';
 const isOwner = () => !!S.me && S.me.role === 'proprietaire';
-const ROLES = { proprietaire: 'Propriétaire', membre: 'Peut modifier', lecture: 'Peut seulement regarder' };
+const ROLES = { proprietaire: 'Propriétaire', membre: 'Sa propre cuisine', lecture: 'Regarde seulement' };
 const opt = k => !!(S.data && S.data.settings.opts && S.data.settings.opts[k]);
 async function saveSettings(patch) {
   const j = await api('PUT', '/api/reglages', patch);
@@ -426,7 +426,7 @@ function route() {
 }
 const go = hash => { location.hash = hash; };
 function tabOf(p) {
-  if (['recettes', 'recette', 'modifier'].includes(p[0])) return 'recettes';
+  if (['recettes', 'recette', 'modifier', 'partage'].includes(p[0])) return 'recettes';
   if (p[0] === 'courses') return 'courses';
   if (['cuisine', 'semaine', 'plats'].includes(p[0])) return p[0] === 'cuisine' ? 'cuisine' : 'cuisine';
   if (p[0] === 'avec') return '';
@@ -597,10 +597,10 @@ function matches(r, query) {
   });
 }
 
-function recipeCard(r) {
-  return h('a', { class: 'rcard', href: '#/recette/' + r.id },
-    h('div', { class: 'ph' }, r.photo ? h('img', { src: photoUrl(r), alt: '', loading: 'lazy' }) : h('span', { class: 'letter', text: (r.name[0] || '?').toUpperCase() }),
-      r.fav ? h('span', { class: 'fav', 'aria-label': 'Favori', text: '★' }) : null),
+function recipeCard(r, kid) {
+  return h('a', { class: 'rcard', href: kid ? '#/partage/' + kid + '/' + r.id : '#/recette/' + r.id },
+    h('div', { class: 'ph' }, r.photo ? h('img', { src: kid ? sharedPhoto(r, kid) : photoUrl(r), alt: '', loading: 'lazy' }) : h('span', { class: 'letter', text: (r.name[0] || '?').toUpperCase() }),
+      r.fav && !kid ? h('span', { class: 'fav', 'aria-label': 'Favori', text: '★' }) : null),
     h('div', { class: 'body' }, h('div', { class: 'name', text: r.name }), h('div', { class: 'time', text: timeTag(r) || ' ' })));
 }
 
@@ -650,9 +650,93 @@ function viewRecipes() {
     h('div', { class: 'btn-row', style: 'margin-top:14px' },
       h('button', { class: 'btn', type: 'button', onclick: () => { S.collapsed = {}; groups.concat('').forEach(g => { S.collapsed[g] = true; }); localStorage.setItem('af_collapsed', JSON.stringify(S.collapsed)); close(); render(); } }, 'Tout replier'),
       h('button', { class: 'btn', type: 'button', onclick: () => { S.collapsed = {}; localStorage.setItem('af_collapsed', '{}'); close(); render(); } }, 'Tout déplier')))), 'filled');
-  box.append(h('div', { class: 'searchbar' }, h('div', { class: 'box' }, icon('search'), search), sortBtn), chips, listBox);
+  box.append(sharedStrip(), h('div', { class: 'searchbar' }, h('div', { class: 'box' }, icon('search'), search), sortBtn), chips, listBox);
   drawChips(); drawList();
   return shell(box);
+}
+
+// ---------- Cuisines partagées ----------
+
+async function loadKitchens() {
+  try { S.kitchens = await api('GET', '/api/cuisines'); } catch (e) { S.kitchens = { cuisines: [], partagee: false }; }
+}
+const sharedPhoto = (r, kid) => '/' + r.photo + '?cuisine=' + encodeURIComponent(kid);
+const kitchenOf = kid => ((S.kitchens && S.kitchens.cuisines) || []).find(k => k.id === kid);
+
+function personBadge(k, size) {
+  return k.photo ? h('img', { src: '/api/photo-compte/' + k.photo + '?v=' + (S.photoV || 0), alt: '', style: `width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;flex:none` })
+    : h('span', { style: `width:${size}px;height:${size}px;border-radius:50%;background:var(--acc-light);color:var(--acc);display:grid;place-items:center;font-weight:800;flex:none`, text: (k.nom || '?')[0].toUpperCase() });
+}
+
+/** En tête des recettes : les cuisines que les autres partagent. */
+function sharedStrip() {
+  const list = (S.kitchens && S.kitchens.cuisines) || [];
+  if (!list.length) return null;
+  return h('div', { style: 'margin-bottom:14px' }, h('h2', { style: 'font-size:16px;margin-bottom:8px', text: 'Recettes partagées' }),
+    h('div', { class: 'chips', role: 'list' }, list.map(k => h('a', { class: 'chip', role: 'listitem', href: '#/partage/' + k.id, style: 'display:inline-flex;align-items:center;gap:8px;text-decoration:none' }, personBadge(k, 24), k.nom))));
+}
+
+async function sharedData(kid, fresh) {
+  S.other = S.other || {};
+  if (!S.other[kid] || fresh) S.other[kid] = await api('GET', '/api/cuisine/' + encodeURIComponent(kid) + '/recettes');
+  return S.other[kid];
+}
+
+/** Recettes d'une autre cuisine (lecture seule). */
+function viewShared(kid) {
+  const box = h('div', {}, h('p', { class: 'muted', text: 'Chargement…' }));
+  sharedData(kid, true).then(o => {
+    const list = sortedRecipes(o.recettes);
+    fill(box,
+      h('div', { class: 'row', style: 'margin-bottom:14px;align-items:center' }, personBadge(kitchenOf(kid) || { nom: o.nom }, 48),
+        h('div', { class: 'grow' }, h('h1', { style: 'font-size:24px', text: 'Recettes de ' + o.nom }),
+          h('div', { class: 'muted small', text: plural(list.length, 'recette', 'recettes') + ' · touchez-en une pour la voir ou la copier' }))),
+      list.length ? h('div', { class: 'grid' }, list.map(r => recipeCard(r, kid))) : h('div', { class: 'empty', text: o.nom + ' n\'a pas encore de recette.' }));
+  }).catch(e => fill(box, h('div', { class: 'empty', text: e.message })));
+  return shell(box, { back: '#/recettes', label: 'Recettes partagées' });
+}
+
+/** Fiche d'une recette d'une autre cuisine, avec « Copier dans mes recettes ». */
+function viewSharedRecipe(kid, rid) {
+  const box = h('div', {}, h('p', { class: 'muted', text: 'Chargement…' }));
+  sharedData(kid).then(o => {
+    const r = o.recettes.find(x => String(x.id) === String(rid));
+    if (!r) { fill(box, h('div', { class: 'empty', text: 'Cette recette n\'est plus partagée.' })); return; }
+    const meta = h('div', { class: 'meta' });
+    const addMeta = (l, v) => { if (v) meta.append(h('span', {}, l + ' ', h('b', { text: v }))); };
+    addMeta('Préparation', fmtMin(r.prep)); addMeta('Cuisson', fmtMin(r.cook)); addMeta('Repos', fmtMin(r.rest));
+    const copy = canEdit() ? h('button', { class: 'btn primary big block', type: 'button', style: 'margin-bottom:14px', onclick: () => act(async () => {
+      const j = await api('POST', '/api/cuisine/' + encodeURIComponent(kid) + '/copier', { id: r.id });
+      S.data = await api('GET', '/api/tout');
+      toast('« ' + j.name + ' » est copiée dans vos recettes.');
+      go('#/recette/' + j.id);
+    }) }, icon('plus'), 'Copier dans mes recettes') : null;
+    fill(box,
+      r.photo ? h('div', { class: 'recipe-hero' }, h('img', { src: sharedPhoto(r, kid), alt: '' })) : null,
+      h('h1', { class: 'recipe-title', text: r.name }),
+      h('p', { class: 'muted', style: 'margin:-6px 0 10px', text: 'Recette de ' + o.nom }),
+      meta, copy,
+      h('div', { class: 'cols' },
+        h('div', { class: 'card' }, h('h2', { style: 'font-size:20px', text: 'Ingrédients (' + yieldText(r.servings, r.unit) + ')' }),
+          h('ul', { class: 'ings' }, r.ings.map(g => { const [q, nm] = ingParts(g); return h('li', {}, h('span', { class: 'q', text: q }), h('span', { text: nm })); }))),
+        h('div', { class: 'stack' },
+          h('div', { class: 'card' }, h('h2', { style: 'font-size:20px', text: 'Préparation' }),
+            r.steps.length ? h('ol', { class: 'steps' }, r.steps.map(x => h('li', { text: temps(x) }))) : h('p', { class: 'muted', text: 'Pas d\'étapes.' })),
+          r.notes ? h('div', { class: 'card' }, h('h2', { style: 'font-size:20px;margin-bottom:8px', text: 'Notes' }), h('div', { class: 'notes', text: temps(r.notes) })) : null)),
+      r.video || r.source ? h('div', { class: 'btn-col', style: 'margin-top:16px' },
+        r.video ? h('a', { class: 'btn block', href: r.video, target: '_blank', rel: 'noopener noreferrer' }, icon('play'), 'Voir la recette en vidéo') : null,
+        r.source ? h('a', { class: 'btn block', href: r.source, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir sur ' + r.source.replace(/^https?:\/\/(www\.)?/, '').split(/[/?#:]/)[0]) : null) : null);
+  }).catch(e => fill(box, h('div', { class: 'empty', text: e.message })));
+  return shell(box, { back: '#/partage/' + kid, label: 'Recette partagée' });
+}
+
+/** Réglage « Partager mes recettes ». */
+function shareToggle() {
+  if (!canEdit()) return null;
+  const on = !!(S.kitchens && S.kitchens.partagee);
+  return h('div', {}, h('div', { class: 'section' }, h('h2', { text: 'Partage' })),
+    toggleRow('Partager mes recettes', 'Les autres comptes de la maison voient vos recettes et peuvent les copier chez eux. Vos courses, votre semaine et votre journal restent privés.', on,
+      v => act(async () => { await api('PUT', '/api/cuisine/partage', { partage: v }); await loadKitchens(); }, () => toast(v ? 'Vos recettes sont partagées.' : 'Vos recettes ne sont plus partagées.'))));
 }
 
 // ---------- Import ----------
@@ -1368,7 +1452,7 @@ function viewSettings(sec) {
   const body = h('div', { class: 'card' });
   const save = patch => act(() => saveSettings(patch));
   if (sec === 'compte') {
-    body.append(...accountSection());
+    body.append(...accountSection().filter(Boolean));
   } else if (sec === 'mesures') {
     body.append(h('h2', { style: 'font-size:20px;margin-bottom:8px', text: 'Mesures' }),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Système de mesure' },
@@ -1547,7 +1631,7 @@ async function showInvitation(token) {
     btn.disabled = true;
     try { await api('POST', '/api/inscription', { jeton: token, nom: name.value, mdp: pw.value }); history.replaceState(null, '', '#/'); await start(); toast('Bienvenue !'); }
     catch (ex) { err.textContent = ex.message; btn.disabled = false; }
-  } }, h('p', { class: 'muted', style: 'text-align:center', text: 'Vous êtes invité : ' + (ROLES[info.role] || '').toLowerCase() + '.' }),
+  } }, h('p', { class: 'muted', style: 'text-align:center', text: 'Vous êtes invité sur Aux Fourneaux (' + (ROLES[info.role] || '').toLowerCase() + ').' }),
   field('Votre nom', name), field('Mot de passe (8 caractères au moins)', pw), field('Mot de passe, encore', pw2), err, btn)));
   setTimeout(() => name.focus(), 30);
 }
@@ -1570,7 +1654,7 @@ function accountSection() {
   if (!me.account) {
     // entré par le code d'accès
     out.push(h('div', { class: 'row', style: 'margin-bottom:10px' }, avatar(72, true), h('div', {}, h('b', { style: 'font-size:19px', text: 'Propriétaire' }), h('div', { class: 'muted small', text: 'Entré avec le code d\'accès' }))),
-      photoButtons(me));
+      photoButtons(me), shareToggle());
     if (!me.ownerAccountExists) {
       const n = h('input', { type: 'text', maxlength: 40, autocomplete: 'username' });
       const p1 = h('input', { type: 'password', autocomplete: 'new-password' });
@@ -1584,7 +1668,7 @@ function accountSection() {
   } else {
     out.push(h('div', { class: 'row', style: 'margin-bottom:10px' }, avatar(72, true),
       h('div', { class: 'grow' }, h('b', { style: 'font-size:19px', text: me.name }), h('div', { class: 'muted small', text: ROLES[me.role] }))),
-      photoButtons(me));
+      photoButtons(me), shareToggle());
     const n = h('input', { type: 'text', value: me.name, maxlength: 40 });
     out.push(h('form', { onsubmit: e => { e.preventDefault(); act(async () => { S.me = await api('PUT', '/api/moi', { nom: n.value }); }, () => toast('Nom enregistré.')); } },
       field('Nom', n), h('button', { class: 'btn', type: 'submit' }, 'Enregistrer le nom')));
@@ -1601,7 +1685,7 @@ function accountSection() {
           const e2 = h('p', { class: 'err', role: 'alert' });
           return h('form', { onsubmit: async e => { e.preventDefault();
             try { await api('DELETE', '/api/moi', { mdp: p.value }); close(); S.data = null; S.me = null; showLogin(); toast('Compte supprimé.'); } catch (ex) { e2.textContent = ex.message; } } },
-          h('p', { class: 'muted', text: 'Votre compte et votre photo sont effacés. Les recettes, partagées, restent.' }), field('Votre mot de passe', p), e2,
+          h('p', { class: 'muted', text: me.role === 'proprietaire' ? 'Votre compte et votre photo sont effacés. Vos recettes restent dans la cuisine principale (code d\'accès et appli).' : 'Votre compte, votre photo et toutes vos recettes sont effacés.' }), field('Votre mot de passe', p), e2,
           h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Annuler'), h('button', { class: 'btn primary danger-fill', type: 'submit' }, 'Supprimer')));
         }) }, 'Supprimer mon compte')));
   }
@@ -1622,7 +1706,7 @@ function accountsAdmin() {
           a.photo ? h('img', { src: '/api/photo-compte/' + a.id + '?v=' + (S.photoV || 0), alt: '', style: 'width:40px;height:40px;border-radius:50%;object-fit:cover' })
             : h('span', { style: 'width:40px;height:40px;border-radius:50%;background:var(--acc-light);color:var(--acc);display:grid;place-items:center;font-weight:800', text: a.name[0].toUpperCase() }),
           h('div', { class: 'grow' }, h('div', { class: 't', text: a.name + (a.moi ? ' (vous)' : '') }), h('div', { class: 's', text: 'Depuis le ' + fmtDate(a.created) })),
-          a.moi ? null : iconBtn('close', 'Retirer ' + a.name, () => confirmBox('Retirer le compte de ' + a.name + ' ?', 'Retirer', async () => { try { await api('DELETE', '/api/comptes/' + a.id); draw(); } catch (e) { toast(e.message); } })),
+          a.moi ? null : iconBtn('close', 'Retirer ' + a.name, () => confirmBox('Retirer le compte de ' + a.name + ' ? Ses recettes, ses courses et sa photo seront effacées.', 'Retirer', async () => { try { await api('DELETE', '/api/comptes/' + a.id); draw(); } catch (e) { toast(e.message); } })),
           (() => { const sel = h('select', { 'aria-label': 'Rôle de ' + a.name, style: 'flex-basis:100%;min-height:44px' }, Object.entries(ROLES).map(([k, l]) => h('option', { value: k, text: l })));
             sel.value = a.role;
             sel.addEventListener('change', async () => { try { await api('PUT', '/api/comptes/' + a.id, { role: sel.value }); toast('Rôle de ' + a.name + ' changé.'); if (a.moi) S.me = await api('GET', '/api/moi'); draw(); } catch (e) { toast(e.message); draw(); } });
@@ -1641,12 +1725,12 @@ function accountsAdmin() {
       h('p', { class: 'muted', text: 'À envoyer à la personne (valable 7 jours, une seule fois). Elle doit être sur votre Tailscale pour ouvrir le site.' }),
       h('input', { type: 'text', value: link, readonly: true, onfocus: e => e.target.select(), 'aria-label': 'Lien' }),
       h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link); toast('Lien copié.'); } catch (e) { toast('Copie impossible : sélectionnez le lien.'); } } }, 'Copier'),
-        h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); share('Aux Fourneaux', 'Rejoins ma cuisine sur Aux Fourneaux : ' + link); } }, 'Partager'))));
+        h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); share('Aux Fourneaux', 'Rejoins-moi sur Aux Fourneaux : ' + link); } }, 'Partager'))));
   });
   return [h('div', { class: 'section' }, h('h2', { text: 'Comptes de la maison' })), box,
     h('div', { class: 'btn-col', style: 'margin-top:10px' },
-      h('button', { class: 'btn primary block', type: 'button', onclick: () => invite('membre') }, 'Inviter : peut modifier'),
-      h('button', { class: 'btn block', type: 'button', onclick: () => invite('lecture') }, 'Inviter : peut seulement regarder'))];
+      h('button', { class: 'btn primary block', type: 'button', onclick: () => invite('membre') }, 'Inviter : avec sa propre cuisine'),
+      h('button', { class: 'btn block', type: 'button', onclick: () => invite('lecture') }, 'Inviter : regarde seulement'))];
 }
 
 // ---------- Affichage ----------
@@ -1660,6 +1744,7 @@ function render() {
   switch (parts[0]) {
     case 'recettes': v = viewRecipes(); break;
     case 'recette': v = viewRecipe(parts[1]); break;
+    case 'partage': v = parts[2] ? viewSharedRecipe(parts[1], parts[2]) : viewShared(parts[1]); break;
     case 'modifier': v = viewEdit(parts[1] || 'nouvelle'); break;
     case 'courses': v = viewList(); break;
     case 'cuisine':
@@ -1688,6 +1773,7 @@ window.addEventListener('hashchange', () => { if (C.el) stopCook(); render(); })
 async function start() {
   const [d, me] = await Promise.all([api('GET', '/api/tout'), api('GET', '/api/moi')]);
   S.data = d; S.me = me;
+  await loadKitchens();
   applyTheme();
   render();
   checkVersion();

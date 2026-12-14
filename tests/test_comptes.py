@@ -105,6 +105,52 @@ check(mem.call("POST", "/api/inscription", {"jeton": tok_membre, "nom": "Lucie",
 check(mem.call("POST", "/api/courses/ajout", {"lines": ["lait"]})[0] == 200, "membre : peut modifier")
 check(mem.call("POST", "/api/invitations", {"role": "membre"})[0] == 403, "membre : ne peut pas inviter")
 
+# une cuisine par compte, partage et copie
+s, d = owner.call("PUT", "/api/recette", {"id": 0, "name": "Gratin du chef", "lines": ["1 kg pommes de terre"], "steps": ["Cuire"]})
+rid = d["saved"]
+check(owner.call("PUT", "/api/photo/%d" % rid, raw=png)[0] == 200, "photo de la recette du propriétaire")
+s, d = mem.call("PUT", "/api/recette", {"id": 0, "name": "Tarte de Lucie", "lines": ["1 pâte"], "steps": []})
+check(s == 200, "membre : recette dans sa cuisine")
+s, mine = mem.call("GET", "/api/tout")
+s, main = owner.call("GET", "/api/tout")
+check([r["name"] for r in mine["recipes"]] == ["Tarte de Lucie"], "membre : ne voit que sa cuisine")
+check("Tarte de Lucie" not in json.dumps(main) and "lait" not in json.dumps(main["list"]), "propriétaire : ne voit pas la cuisine du membre")
+s, k = mem.call("GET", "/api/cuisines")
+check(k["cuisines"] == [] and k["partagee"] is False, "rien de partagé au départ")
+check(mem.call("GET", "/api/cuisine/principale/recettes")[0] == 404, "cuisine pas partagée : fermée")
+check(mem.call("POST", "/api/cuisine/principale/copier", {"id": rid})[0] == 404, "cuisine pas partagée : pas de copie")
+s, photo_name = 0, main["recipes"][0]["photo"] if main["recipes"][0]["name"] == "Gratin du chef" else [r for r in main["recipes"] if r["name"] == "Gratin du chef"][0]["photo"]
+check(mem.call("GET", "/" + photo_name + "?cuisine=principale")[0] == 404, "photo d'une cuisine pas partagée : fermée")
+check(owner.call("PUT", "/api/cuisine/partage", {"partage": True})[0] == 200, "partager ses recettes")
+s, k = mem.call("GET", "/api/cuisines")
+check([x["id"] for x in k["cuisines"]] == ["principale"] and k["cuisines"][0]["nom"] == "Cédric", "cuisine partagée listée avec son nom")
+s, o = mem.call("GET", "/api/cuisine/principale/recettes")
+check(s == 200 and "Gratin du chef" in [r["name"] for r in o["recettes"]] and "recipes" not in o and "list" not in o and "journal" not in o, "recettes partagées, sans courses ni journal")
+s, img = mem.call("GET", "/" + photo_name + "?cuisine=principale")
+check(s == 200 and img == png, "photo d'une recette partagée")
+s, c = mem.call("POST", "/api/cuisine/principale/copier", {"id": rid})
+check(s == 200 and c["name"] == "Gratin du chef" and c["id"] != rid, "copier une recette chez soi")
+s, mine = mem.call("GET", "/api/tout")
+cp = [r for r in mine["recipes"] if r["id"] == c["id"]]
+check(len(cp) == 1 and cp[0]["photo"].startswith("photos/r"), "copie avec sa photo")
+s, img = mem.call("GET", "/" + cp[0]["photo"])
+check(s == 200 and img == png, "photo copiée dans sa cuisine")
+check(mem.call("POST", "/api/cuisine/principale/copier", {"id": 1})[0] == 404, "recette inconnue")
+check(mem.call("GET", "/api/cuisine/" + "..%2F..%2Fetc" + "/recettes")[0] == 404, "chemin bizarre refusé")
+check(mem.call("GET", "/" + photo_name + "?cuisine=../../etc")[0] == 404, "photo : cuisine bizarre refusée")
+check(anon.call("POST", "/api/cuisine/principale/copier", {"id": rid})[0] == 403, "lecture seule : pas de copie")
+check(anon.call("GET", "/api/cuisine/principale/recettes")[0] == 200, "lecture seule : peut regarder les recettes partagées")
+check(anon.call("PUT", "/api/cuisine/partage", {"partage": True})[0] == 403, "lecture seule : rien à partager")
+check(mem.call("PUT", "/api/cuisine/partage", {"partage": True})[0] == 200, "le membre partage aussi")
+s, k = owner.call("GET", "/api/cuisines")
+check([x["nom"] for x in k["cuisines"]] == ["Lucie"] and k["partagee"] is True, "le propriétaire voit la cuisine de Lucie")
+s, o = owner.call("GET", "/api/cuisine/%s/recettes" % k["cuisines"][0]["id"])
+check(s == 200 and "Tarte de Lucie" in [r["name"] for r in o["recettes"]], "recettes de Lucie visibles")
+check(phone_ok := Browser().call("GET", "/api/tout", headers={"X-Fourneaux-Code": CODE})[1]["recipes"][0]["name"] == "Gratin du chef", "le téléphone reste sur la cuisine principale")
+check(owner.call("PUT", "/api/cuisine/partage", {"partage": False})[0] == 200, "ne plus partager")
+check(mem.call("GET", "/api/cuisine/principale/recettes")[0] == 404, "partage retiré : fermé")
+lucie_id = k["cuisines"][0]["id"]
+
 # gestion par le propriétaire
 s, c = owner.call("GET", "/api/comptes")
 ids = {a["name"]: a["id"] for a in c["comptes"]}
@@ -115,6 +161,9 @@ check(owner.call("PUT", "/api/comptes/" + ids["Cédric"], {"role": "membre"})[0]
 check(owner.call("DELETE", "/api/comptes/" + ids["Cédric"])[0] == 400, "ne pas se retirer soi-même ici")
 check(owner.call("DELETE", "/api/comptes/" + ids["Lucie"])[0] == 200, "retirer un compte")
 check(mem.call("GET", "/api/tout")[0] == 401, "sessions du compte retiré fermées")
+s, k = owner.call("GET", "/api/cuisines")
+check(k["cuisines"] == [], "cuisine du compte retiré disparue")
+check(owner.call("GET", "/api/cuisine/%s/recettes" % lucie_id)[0] == 404, "recettes du compte retiré inaccessibles")
 
 # mot de passe : changer ferme les autres sessions
 check(owner.call("PUT", "/api/moi", {"actuel": "faux", "mdp": "nouveau-mdp-1"})[0] == 400, "mot de passe actuel exigé")

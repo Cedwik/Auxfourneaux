@@ -59,12 +59,26 @@ pub struct Who {
 
 struct App {
     code_hash: [u8; 32],
-    data: Mutex<Data>,
+    /// cuisine principale : propriétaire (code, compte propriétaire) et appli du téléphone
+    data: Arc<Mutex<Data>>,
+    /// cuisines des autres comptes, chargées à la demande (dossier cuisines/<id du compte>)
+    kitchens: Mutex<HashMap<String, Arc<Mutex<Data>>>>,
+    data_dir: PathBuf,
     accounts: Mutex<accounts::Accounts>,
     web: PathBuf,
     sessions: Mutex<HashMap<String, Session>>, // empreinte SHA-256 du jeton → session
     tries: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     version: Version,
+}
+
+const MAIN: &str = "principale";
+
+/// Cuisine de la personne : la principale pour le propriétaire (et le téléphone), la sienne pour les autres.
+fn kitchen_of(who: &Who) -> String {
+    match &who.account {
+        Some(a) if who.role != accounts::OWNER => a.id.clone(),
+        _ => MAIN.to_string(),
+    }
 }
 
 fn sha(b: &[u8]) -> [u8; 32] {
@@ -144,6 +158,28 @@ impl App {
         let mut s = lock(&self.sessions);
         s.remove(&hex(&sha(token.as_bytes())));
         self.save_sessions(&s);
+    }
+
+    /// La cuisine d'un identifiant (« principale » ou id d'un compte existant).
+    fn kitchen(&self, id: &str) -> Option<Arc<Mutex<Data>>> {
+        if id == MAIN {
+            return Some(self.data.clone());
+        }
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) || lock(&self.accounts).get(id).is_none() {
+            return None;
+        }
+        let mut k = lock(&self.kitchens);
+        Some(k.entry(id.to_string()).or_insert_with(|| Arc::new(Mutex::new(Data::load(&self.data_dir.join("cuisines").join(id))))).clone())
+    }
+
+    /// Efface la cuisine d'un compte supprimé.
+    fn drop_kitchen(&self, id: &str) {
+        if id.is_empty() || id == MAIN || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return;
+        }
+        lock(&self.kitchens).remove(id);
+        let _ = std::fs::remove_dir_all(self.data_dir.join("cuisines").join(id));
+        lock(&self.accounts).set_shared(id, false);
     }
 
     fn locked_out(&self, ip: IpAddr) -> bool {
@@ -259,11 +295,11 @@ fn html_attr(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_alphanumeric() || ".:-T Z".contains(*c)).collect()
 }
 
-fn photo(app: &App, name: &str) -> Resp {
+fn photo(kitchen: &Mutex<Data>, name: &str) -> Resp {
     if !safe_name(name) {
         return Resp::err(404, "Introuvable.");
     }
-    let path = lock(&app.data).photo_path(name);
+    let path = lock(kitchen).photo_path(name);
     match std::fs::read(&path) {
         Ok(b) => {
             let ct = match fetch::image_ext(&b) {
@@ -397,6 +433,7 @@ fn account_route(app: &App, who: &Who, token: &str, method: &str, path: &str, bo
             acc.save();
             drop(acc);
             app.end_sessions_of(&a.id, "");
+            app.drop_kitchen(&a.id);
             let mut r = Resp::ok(json!({ "ok": true }));
             r.extra.push(("Set-Cookie".into(), format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")));
             r
@@ -472,6 +509,7 @@ fn account_route(app: &App, who: &Who, token: &str, method: &str, path: &str, bo
                     acc.save();
                     drop(acc);
                     app.end_sessions_of(&id, "");
+                    app.drop_kitchen(&id);
                     Resp::ok(json!({ "ok": true }))
                 }
                 ("GET", false) => {
@@ -627,13 +665,23 @@ fn serve(app: &App, mut rq: tiny_http::Request) {
     if method != "GET" && !phone && header(&rq, "X-Fourneaux").is_none() {
         return send(rq, Resp::err(403, "Requête refusée."));
     }
+    let mine = kitchen_of(&who);
     if method == "GET" && path.starts_with("/photos/") {
-        return send(rq, photo(app, &path[8..]));
+        // photo d'une autre cuisine : seulement si elle est partagée
+        let k = query.split('&').find_map(|kv| kv.strip_prefix("cuisine=")).unwrap_or(&mine).to_string();
+        let ok = k == mine || lock(&app.accounts).is_shared(&k);
+        return send(rq, match app.kitchen(&k).filter(|_| ok) {
+            Some(kit) => photo(&kit, &path[8..]),
+            None => Resp::err(404, "Introuvable."),
+        });
     }
     if method == "GET" && path == "/telecharger/Aux-Fourneaux.apk" {
         return send(rq, apk(app));
     }
     if let Some(r) = account_route(app, &who, &token, &method, &path, &body) {
+        return send(rq, r);
+    }
+    if let Some(r) = kitchen_route(app, &who, &mine, &method, &path, &body) {
         return send(rq, r);
     }
     if !path.starts_with("/api/") {
@@ -645,7 +693,87 @@ fn serve(app: &App, mut rq: tiny_http::Request) {
         return send(rq, Resp::err(403, "Votre compte peut seulement regarder."));
     }
     let req = Req { method: &method, path: &path, query: &query, body: &body };
-    send(rq, api::handle(&req, &app.data));
+    let Some(kitchen) = app.kitchen(&mine) else {
+        return send(rq, Resp::err(401, "Connexion nécessaire."));
+    };
+    send(rq, api::handle(&req, &kitchen));
+}
+
+/// Nom affiché d'une cuisine.
+fn kitchen_name(acc: &accounts::Accounts, id: &str) -> String {
+    if id == MAIN {
+        return acc.list.iter().find(|a| a.role == accounts::OWNER).map(|a| a.name.clone()).unwrap_or_else(|| "Propriétaire".into());
+    }
+    acc.get(id).map(|a| a.name.clone()).unwrap_or_default()
+}
+
+/// Photo de profil du titulaire d'une cuisine (id pour /api/photo-compte/, vide si aucune).
+fn kitchen_photo(acc: &accounts::Accounts, id: &str) -> String {
+    if id == MAIN {
+        if let Some(a) = acc.list.iter().find(|a| a.role == accounts::OWNER && a.photo) {
+            return a.id.clone();
+        }
+        return if acc.photo_path(CODE_PHOTO).exists() { CODE_PHOTO.into() } else { String::new() };
+    }
+    acc.get(id).filter(|a| a.photo).map(|a| a.id.clone()).unwrap_or_default()
+}
+
+/// Cuisines partagées : liste, partage de la sienne, lecture et copie d'une recette.
+fn kitchen_route(app: &App, who: &Who, mine: &str, method: &str, path: &str, body: &[u8]) -> Option<Resp> {
+    if path == "/api/cuisines" && method == "GET" {
+        let acc = lock(&app.accounts);
+        let mut ids: Vec<String> = vec![MAIN.to_string()];
+        ids.extend(acc.list.iter().filter(|a| a.role != accounts::OWNER).map(|a| a.id.clone()));
+        let list: Vec<Value> = ids
+            .iter()
+            .filter(|k| k.as_str() != mine && acc.is_shared(k))
+            .map(|k| json!({ "id": k, "nom": kitchen_name(&acc, k), "photo": kitchen_photo(&acc, k) }))
+            .collect();
+        return Some(Resp::ok(json!({ "moi": mine, "partagee": acc.is_shared(mine), "cuisines": list })));
+    }
+    if path == "/api/cuisine/partage" && method == "PUT" {
+        if who.role == accounts::READER {
+            return Some(Resp::err(403, "Votre compte peut seulement regarder."));
+        }
+        let v: Value = serde_json::from_slice(body).unwrap_or(json!({}));
+        let Some(on) = v.get("partage").and_then(|x| x.as_bool()) else { return Some(Resp::err(400, "Réponse attendue : oui ou non.")) };
+        lock(&app.accounts).set_shared(mine, on);
+        return Some(Resp::ok(json!({ "partagee": on })));
+    }
+    let rest = path.strip_prefix("/api/cuisine/")?;
+    let (k, action) = rest.split_once('/')?;
+    if k == mine || !lock(&app.accounts).is_shared(k) {
+        return Some(Resp::err(404, "Cuisine introuvable ou pas partagée."));
+    }
+    let Some(src) = app.kitchen(k) else { return Some(Resp::err(404, "Cuisine introuvable ou pas partagée.")) };
+    Some(match (method, action) {
+        // seulement les recettes : ni courses, ni journal, ni réglages
+        ("GET", "recettes") => {
+            let all = api::everything(&lock(&src));
+            let nom = kitchen_name(&lock(&app.accounts), k);
+            Resp::ok(json!({ "id": k, "nom": nom, "recettes": all["recipes"] }))
+        }
+        ("POST", "copier") => {
+            if who.role == accounts::READER {
+                return Some(Resp::err(403, "Votre compte peut seulement regarder."));
+            }
+            let v: Value = serde_json::from_slice(body).unwrap_or(json!({}));
+            let Some(rid) = v.get("id").and_then(|x| x.as_i64()) else { return Some(Resp::err(400, "Recette attendue.")) };
+            let Some(dst) = app.kitchen(mine) else { return Some(Resp::err(401, "Connexion nécessaire.")) };
+            // copie d'abord la recette source, puis écrit chez soi (un seul verrou à la fois)
+            let snapshot = {
+                let g = lock(&src);
+                g.recipes.iter().find(|r| r.id == rid).cloned().map(|r| (r, g.dir().to_path_buf()))
+            };
+            let Some((r, src_dir)) = snapshot else { return Some(Resp::err(404, "Recette introuvable.")) };
+            let mut d = lock(&dst);
+            match api::copy_recipe(r, &src_dir, &mut d) {
+                Ok(r) => Resp::ok(json!({ "id": r.id, "name": r.name })),
+                Err(e) => e,
+            }
+        }
+        _ => Resp::err(404, "Adresse inconnue."),
+    })
 }
 
 /// L'appli Android du moment (copiée dans l'image par GitHub Actions), pour la mise à jour automatique.
@@ -702,7 +830,7 @@ fn main() {
     let data_dir = PathBuf::from(std::env::var("FOURNEAUX_DATA").unwrap_or_else(|_| "/data".into()));
     let web = PathBuf::from(std::env::var("FOURNEAUX_WEB").unwrap_or_else(|_| "/app/web".into()));
     let port: u16 = std::env::var("FOURNEAUX_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8450);
-    let data = Data::load(&data_dir);
+    let data = Arc::new(Mutex::new(Data::load(&data_dir)));
     // anciennes sessions (date seule) lues comme des sessions du propriétaire
     let sessions: HashMap<String, Session> = std::fs::read(data_dir.join("sessions.json"))
         .ok()
@@ -719,7 +847,9 @@ fn main() {
     let accounts = accounts::Accounts::load(&data_dir);
     let app = Arc::new(App {
         code_hash: sha(code.trim().as_bytes()),
-        data: Mutex::new(data),
+        data,
+        kitchens: Mutex::new(HashMap::new()),
+        data_dir: data_dir.clone(),
         accounts: Mutex::new(accounts),
         web,
         sessions: Mutex::new(sessions),
