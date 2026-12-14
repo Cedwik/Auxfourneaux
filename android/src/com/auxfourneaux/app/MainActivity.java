@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         Ui.applyColors(this); // couleurs choisies dans Paramètres
         Opts.load(this);
         optStamp = Opts.stamp(this);
-        tab = getIntent().getIntExtra("tab", 0); // 0 Ce soir, 1 Recettes, 2 Courses, 3 Cuisine
+        tab = getIntent().getIntExtra("tab", 0); // 0 Accueil, 1 Recettes, 2 Courses, 3 Cuisine
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
         Ui.lift(nav, 10);
         nav.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
         int[] icons = {R.drawable.ic_flame, R.drawable.ic_book, R.drawable.ic_cart, R.drawable.ic_pot};
-        String[] names = {"Ce soir", "Recettes", "Courses", "Cuisine"};
+        String[] names = {"Accueil", "Recettes", "Courses", "Cuisine"};
         for (int i = 0; i < 4; i++) {
             nav.addView(navItem(icons[i], names[i], i), new LinearLayout.LayoutParams(0, -2, 1));
             if (i == 1) nav.addView(new View(this), new LinearLayout.LayoutParams(Ui.dp(this, 72), 1)); // place du « + »
@@ -173,7 +173,7 @@ public class MainActivity extends Activity {
 
     private void render() {
         if (tab < 0 || tab > 3) tab = 0;
-        title.setText(new String[]{"AUX FOURNEAUX · CE SOIR", "MES RECETTES", "MES COURSES", "EN CUISINE"}[tab]);
+        title.setText(new String[]{"AUX FOURNEAUX", "MES RECETTES", "MES COURSES", "EN CUISINE"}[tab]);
         styleNav();
         tick.removeCallbacks(tickRun);
         content.removeAllViews();
@@ -603,12 +603,14 @@ public class MainActivity extends Activity {
         card.setBackground(Ui.round(this, Ui.CARD, 28, 0));
         Ui.lift(card, 4);
         card.setPadding(Ui.dp(this, 20), Ui.dp(this, 22), Ui.dp(this, 20), Ui.dp(this, 20));
-        TextView q = Ui.label(this, "Qu'est-ce qu'on mange ?");
-        q.setGravity(Gravity.CENTER);
-        card.addView(q, new LinearLayout.LayoutParams(-1, -2));
         Ideas.Dish cur = null;
         if (drawn != null) for (Ideas.Dish d : dishes) if (d.name.equalsIgnoreCase(drawn)) cur = d;
         if (cur == null) drawn = null;
+        // pas encore de plat tiré : la question en grand (midi ou soir) ; plat tiré : la question en petit au-dessus
+        TextView q = cur == null ? Ui.text(this, "Qu'est-ce qu'on mange\u00a0?", 28, Ui.TXT, true) : Ui.label(this, "Qu'est-ce qu'on mange\u00a0?");
+        q.setGravity(Gravity.CENTER);
+        q.setIncludeFontPadding(false);
+        card.addView(q, new LinearLayout.LayoutParams(-1, -2));
         TextView big = Ui.text(this, cur != null ? cur.name : dishes.isEmpty()
                 ? "Ajoutez d'abord vos plats habituels." : "Laissez le hasard choisir parmi vos " + Ui.n(dishes.size(), "plat habituel", "plats habituels") + ".",
                 cur != null ? 32 : 15, cur != null ? Ui.ACC : Ui.SUB, cur != null);
