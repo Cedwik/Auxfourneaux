@@ -14,10 +14,22 @@ use std::collections::{HashMap, HashSet};
 
 const MAX_ITEMS: usize = 5000;
 
-fn list<T: DeserializeOwned>(v: Option<&Value>) -> Vec<T> {
+/// Liste reçue du téléphone. Absente : None (on n'y touche pas). Un élément illisible ou une liste trop longue :
+/// erreur, toute la synchro est refusée (sinon l'élément ignoré passerait pour supprimé et serait effacé partout).
+fn list<T: DeserializeOwned>(v: Option<&Value>, what: &str) -> Result<Option<Vec<T>>, String> {
     match v {
-        Some(Value::Array(a)) => a.iter().take(MAX_ITEMS).filter_map(|x| serde_json::from_value(x.clone()).ok()).collect(),
-        _ => vec![],
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(a)) => {
+            if a.len() > MAX_ITEMS {
+                return Err(format!("Synchronisation refusée : trop d'éléments dans « {what} »."));
+            }
+            a.iter()
+                .enumerate()
+                .map(|(i, x)| serde_json::from_value(x.clone()).map_err(|_| format!("Synchronisation refusée : élément n° {} illisible dans « {what} ».", i + 1)))
+                .collect::<Result<Vec<T>, String>>()
+                .map(Some)
+        }
+        Some(_) => Err(format!("Synchronisation refusée : « {what} » n'est pas une liste.")),
     }
 }
 
@@ -129,7 +141,7 @@ fn clean_week(v: Option<&Value>) -> Option<Week> {
 }
 
 /// Fusionne, enregistre, et renvoie l'état commun + les photos que le serveur n'a pas encore.
-pub fn synchro(d: &mut Data, body: &Value) -> Value {
+pub fn synchro(d: &mut Data, body: &Value) -> Result<Value, String> {
     let empty = json!({});
     let base = body.get("base").unwrap_or(&empty);
     let local = body.get("local").unwrap_or(&empty);
@@ -156,27 +168,37 @@ pub fn synchro(d: &mut Data, body: &Value) -> Value {
     }
     let local = &local;
 
-    d.recipes = merge3(
-        &clean_recipes(list(base.get("recipes"))),
-        &clean_recipes(list(local.get("recipes"))),
-        &d.recipes,
-        |r| r.id.to_string(),
-    );
-    d.list = merge3(&clean_items(list(base.get("list"))), &clean_items(list(local.get("list"))), &d.list, |x| x.id.to_string());
-    d.dishes = merge3(&clean_dishes(list(base.get("dishes"))), &clean_dishes(list(local.get("dishes"))), &d.dishes, |x| x.name.to_lowercase());
-    d.cookings = merge3(
-        &clean_cookings(list(base.get("cookings"))),
-        &clean_cookings(list(local.get("cookings"))),
-        &d.cookings,
-        |x| x.name.to_lowercase(),
-    );
-    d.journal = merge3(
-        &clean_journal(list(base.get("journal"))),
-        &clean_journal(list(local.get("journal"))),
-        &d.journal,
-        |x| format!("{}|{}", x.recipe, x.date),
-    );
-    d.week = merge_week(clean_week(base.get("week")), clean_week(local.get("week")), d.week.clone());
+    // tout est lu (et vérifié) avant de toucher à quoi que ce soit
+    let b_recipes: Vec<Recipe> = list(base.get("recipes"), "recettes (base)")?.unwrap_or_default();
+    let b_list: Vec<Item> = list(base.get("list"), "courses (base)")?.unwrap_or_default();
+    let b_dishes: Vec<Dish> = list(base.get("dishes"), "plats (base)")?.unwrap_or_default();
+    let b_cookings: Vec<Cooking> = list(base.get("cookings"), "cuissons (base)")?.unwrap_or_default();
+    let b_journal: Vec<Entry> = list(base.get("journal"), "journal (base)")?.unwrap_or_default();
+    let l_recipes: Option<Vec<Recipe>> = list(local.get("recipes"), "recettes")?;
+    let l_list: Option<Vec<Item>> = list(local.get("list"), "courses")?;
+    let l_dishes: Option<Vec<Dish>> = list(local.get("dishes"), "plats")?;
+    let l_cookings: Option<Vec<Cooking>> = list(local.get("cookings"), "cuissons")?;
+    let l_journal: Option<Vec<Entry>> = list(local.get("journal"), "journal")?;
+
+    // une liste absente côté téléphone : l'état du serveur est gardé tel quel
+    if let Some(l) = l_recipes {
+        d.recipes = merge3(&clean_recipes(b_recipes), &clean_recipes(l), &d.recipes, |r| r.id.to_string());
+    }
+    if let Some(l) = l_list {
+        d.list = merge3(&clean_items(b_list), &clean_items(l), &d.list, |x| x.id.to_string());
+    }
+    if let Some(l) = l_dishes {
+        d.dishes = merge3(&clean_dishes(b_dishes), &clean_dishes(l), &d.dishes, |x| x.name.to_lowercase());
+    }
+    if let Some(l) = l_cookings {
+        d.cookings = merge3(&clean_cookings(b_cookings), &clean_cookings(l), &d.cookings, |x| x.name.to_lowercase());
+    }
+    if let Some(l) = l_journal {
+        d.journal = merge3(&clean_journal(b_journal), &clean_journal(l), &d.journal, |x| format!("{}|{}", x.recipe, x.date));
+    }
+    if local.get("week").is_some() {
+        d.week = merge_week(clean_week(base.get("week")), clean_week(local.get("week")), d.week.clone());
+    }
 
     d.save_recipes();
     d.save_list();
@@ -193,10 +215,10 @@ pub fn synchro(d: &mut Data, body: &Value) -> Value {
     let mut missing: Vec<String> = now_photos.iter().filter(|f| !d.photo_path(f).exists()).cloned().collect();
     missing.sort();
 
-    json!({
+    Ok(json!({
         "recipes": d.recipes, "list": d.list, "dishes": d.dishes, "cookings": d.cookings,
         "journal": d.journal, "week": d.week, "missingPhotos": missing, "at": now_ms(), "rev": d.rev
-    })
+    }))
 }
 
 /// Le téléphone envoie une photo attendue par le serveur (seulement si une recette s'en sert).
@@ -256,7 +278,7 @@ mod tests {
         let mut d = Data::load(&dir);
         let local = json!({"recipes": [{"id": 1, "name": "Crêpes", "photo": "/data/user/0/com.auxfourneaux.app/files/photos/p1.jpg",
             "ings": [{"q": 250, "u": "g", "n": "farine"}]}], "week": {"start": 5, "dishes": ["Crêpes"]}});
-        let r = synchro(&mut d, &json!({"base": {}, "local": local}));
+        let r = synchro(&mut d, &json!({"base": {}, "local": local})).unwrap();
         assert_eq!(r["recipes"][0]["photo"], "photos/p1.jpg");
         assert_eq!(r["missingPhotos"], json!(["p1.jpg"]));
         assert_eq!(r["week"]["dishes"][0], "Crêpes");
@@ -264,8 +286,14 @@ mod tests {
         // deuxième synchro : le téléphone renvoie l'état reçu, avec ses chemins à lui ; rien ne change
         let mut back = r.clone();
         back["recipes"][0]["photo"] = json!("/data/user/0/com.auxfourneaux.app/files/photos/p1.jpg");
-        let r2 = synchro(&mut d, &json!({"base": r, "local": back}));
+        let r2 = synchro(&mut d, &json!({"base": r.clone(), "local": back})).unwrap();
         assert_eq!(r2["recipes"], r["recipes"]);
+        // liste absente : rien d'effacé ; élément illisible : refusé, rien d'effacé
+        let r3 = synchro(&mut d, &json!({"base": r2.clone(), "local": {"list": []}})).unwrap();
+        assert_eq!(r3["recipes"].as_array().unwrap().len(), 1);
+        let bad = json!({"base": r2.clone(), "local": {"recipes": [{"id": 1, "name": "Crêpes", "servings": "quatre"}]}});
+        assert!(synchro(&mut d, &bad).is_err());
+        assert_eq!(d.recipes.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

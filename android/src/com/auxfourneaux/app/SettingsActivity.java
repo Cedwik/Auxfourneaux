@@ -314,7 +314,7 @@ public class SettingsActivity extends Screen {
         body.addView(Ui.section(this, "Compte"));
         hint("Connectez l'appli au site de votre Zima : vos recettes, photos, courses, plats, cuissons, journal et menu de la semaine seront les mêmes des deux côtés. Tailscale doit être allumé.");
         fieldLabel("Adresse du site");
-        final EditText addr = field("Ex. : zima:18455 ou https://zima.xxx.ts.net", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        final EditText addr = field("Ex. : 100.x.y.z:18455 ou zima.xxx.ts.net:18455", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         addr.setText(Sync.address(this));
         body.addView(addr, new LinearLayout.LayoutParams(-1, Ui.dp(this, 56)));
 

@@ -47,6 +47,9 @@ struct Session {
     c: i64,
     #[serde(default)]
     a: String,
+    /// empreinte du code d'accès en vigueur à l'ouverture : changer le code ferme les sessions ouvertes par code
+    #[serde(default)]
+    k: String,
 }
 
 /// Qui fait la requête (relu à chaque requête : un compte retiré ou rétrogradé l'est tout de suite).
@@ -59,6 +62,8 @@ pub struct Who {
 
 struct App {
     code_hash: [u8; 32],
+    /// empreinte courte du code d'accès (jamais le code lui-même), notée dans les sessions
+    code_fp: String,
     /// cuisine principale : propriétaire (code, compte propriétaire) et appli du téléphone
     data: Arc<Mutex<Data>>,
     /// cuisines des autres comptes, chargées à la demande (dossier cuisines/<id du compte>)
@@ -112,7 +117,7 @@ impl App {
         let mut s = lock(&self.sessions);
         let now = api::now_ms();
         s.retain(|_, t| now - t.c < SESSION_DAYS * 86_400_000);
-        s.insert(hex(&sha(token.as_bytes())), Session { c: now, a: account.into() });
+        s.insert(hex(&sha(token.as_bytes())), Session { c: now, a: account.into(), k: self.code_fp.clone() });
         self.save_sessions(&s);
         token
     }
@@ -134,6 +139,17 @@ impl App {
         self.save_sessions(&s);
     }
 
+    /// Ferme toutes les sessions sauf celle en cours (comptes compris).
+    fn end_all_sessions(&self, keep: &str) -> usize {
+        let keep = hex(&sha(keep.as_bytes()));
+        let mut s = lock(&self.sessions);
+        let before = s.len();
+        s.retain(|k, _| *k == keep);
+        let n = before - s.len();
+        self.save_sessions(&s);
+        n
+    }
+
     /// Ferme les sessions d'un compte, sauf éventuellement celle en cours.
     fn end_sessions_of(&self, account: &str, keep: &str) {
         let keep = hex(&sha(keep.as_bytes()));
@@ -148,6 +164,10 @@ impl App {
         }
         let sess = self.session(token)?;
         if sess.a.is_empty() {
+            // session ouverte avec le code : valable seulement tant que le code n'a pas changé
+            if sess.k != self.code_fp {
+                return None;
+            }
             return Some(Who { account: None, role: accounts::OWNER.into(), phone: false });
         }
         let acc = lock(&self.accounts).get(&sess.a).cloned()?; // compte retiré : session morte
@@ -369,6 +389,14 @@ fn account_route(app: &App, who: &Who, token: &str, method: &str, path: &str, bo
     let my_id = who.account.as_ref().map(|a| a.id.clone()).unwrap_or_default();
     Some(match (method, path) {
         ("GET", "/api/moi") => Resp::ok(me(who, app)),
+        // le propriétaire ferme toutes les autres sessions (navigateurs et appli connectés par compte)
+        ("POST", "/api/sessions/fermer") => {
+            if !owner {
+                return Some(Resp::err(403, "Réservé au propriétaire."));
+            }
+            let n = app.end_all_sessions(token);
+            Resp::ok(json!({ "fermees": n }))
+        }
         // le propriétaire entré par le code crée son compte (nom + mot de passe)
         ("POST", "/api/moi/creer") => {
             if who.account.is_some() || who.phone || !owner {
@@ -594,6 +622,10 @@ fn serve(app: &App, mut rq: tiny_http::Request) {
         ("POST", "/api/connexion") => {
             if app.locked_out(ip) {
                 return send(rq, Resp::err(429, "Trop d'essais. Réessayez dans 15 minutes."));
+            }
+            // pas de connexion déclenchée depuis un autre site : en-tête que seuls notre site et l'appli envoient
+            if header(&rq, "X-Fourneaux").is_none() {
+                return send(rq, Resp::err(403, "Requête refusée."));
             }
             let v = serde_json::from_slice::<Value>(&body).unwrap_or(json!({}));
             let code = field(&v, "code");
@@ -838,7 +870,7 @@ fn main() {
         .map(|m| {
             m.into_iter()
                 .filter_map(|(k, v)| match v {
-                    Value::Number(n) => Some((k, Session { c: n.as_i64()?, a: String::new() })),
+                    Value::Number(n) => Some((k, Session { c: n.as_i64()?, a: String::new(), k: String::new() })),
                     other => serde_json::from_value(other).ok().map(|s| (k, s)),
                 })
                 .collect()
@@ -847,6 +879,7 @@ fn main() {
     let accounts = accounts::Accounts::load(&data_dir);
     let app = Arc::new(App {
         code_hash: sha(code.trim().as_bytes()),
+        code_fp: hex(&sha(&sha(code.trim().as_bytes())))[..16].to_string(),
         data,
         kitchens: Mutex::new(HashMap::new()),
         data_dir: data_dir.clone(),

@@ -45,6 +45,12 @@ class Browser:
 
 
 owner = Browser()
+nohdr = urllib.request.Request(BASE + "/api/connexion", data=json.dumps({"code": CODE}).encode(), method="POST", headers={"Content-Type": "application/json"})
+try:
+    urllib.request.urlopen(nohdr, timeout=10); st = 200
+except urllib.error.HTTPError as e:
+    st = e.code
+check(st == 403, "connexion sans l'en-tête X-Fourneaux refusée")
 check(owner.call("POST", "/api/connexion", {"code": CODE})[0] == 200, "entrée par le code")
 s, me = owner.call("GET", "/api/moi")
 check(me["role"] == "proprietaire" and me["account"] is False and me["ownerAccountExists"] is False, "propriétaire sans compte")
@@ -188,4 +194,12 @@ owner.call("POST", "/api/courses/ajout", {"lines": ["sucre"]})
 s, r2 = owner.call("GET", "/api/rev")
 check(r2["rev"] > r1["rev"], "la révision augmente à chaque changement")
 
+# fermer toutes les autres sessions
+extra = Browser()
+check(extra.call("POST", "/api/connexion", {"code": CODE})[0] == 200, "autre session par code")
+check(mem.call("POST", "/api/sessions/fermer", {})[0] in (401, 403), "seul le propriétaire ferme les sessions")
+s, j = owner.call("POST", "/api/sessions/fermer", {})
+check(s == 200 and j["fermees"] >= 1, "sessions fermées")
+check(extra.call("GET", "/api/tout")[0] == 401, "autres appareils déconnectés")
+check(owner.call("GET", "/api/tout")[0] == 200, "la session en cours reste")
 print(f"{ok} contrôles des comptes OK")

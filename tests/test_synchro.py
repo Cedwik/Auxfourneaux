@@ -202,6 +202,18 @@ try:
     check(http("PUT", "/api/photo-fichier/passwd", b"pas une image")[0] == 400, "faux fichier refusé")
     check(http("PUT", "/api/photo-fichier/..%2Fx.jpg", JPG)[0] == 400, "nom de photo piégé refusé")
     check(http("PUT", "/api/photo-fichier/inconnue.jpg", JPG)[0] == 404, "photo qu'aucune recette n'utilise refusée")
+    # relecture indépendante : une liste absente ne doit rien effacer ; un élément illisible refuse tout
+    s, avant = http("GET", "/api/tout"); avant = json.loads(avant)
+    n = len(avant["recipes"])
+    check(n > 0, "des recettes avant le test")
+    s, r = http("POST", "/api/synchro", json.dumps({"base": {}, "local": {"list": []}}).encode(), "application/json"); r = json.loads(r)
+    check(s == 200 and len(r["recipes"]) == n, "synchro sans « recipes » : rien d'effacé")
+    piege = {"base": {}, "local": {"recipes": [dict(avant["recipes"][0], servings=4.0)]}}
+    s, r = http("POST", "/api/synchro", json.dumps(piege).encode(), "application/json"); r = json.loads(r)
+    check(s == 400 and "illisible" in r["erreur"], "élément illisible : synchro refusée")
+    s, apres = http("GET", "/api/tout"); apres = json.loads(apres)
+    check(len(apres["recipes"]) == n, "rien d'effacé après un refus")
+    check(http("PUT", "/api/photo-fichier/compte-abc.img", JPG)[0] == 400, "nom de photo de compte refusé")
 finally:
     shutil.rmtree(p.dir, ignore_errors=True)
 

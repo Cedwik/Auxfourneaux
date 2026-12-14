@@ -646,9 +646,17 @@ fn meta_content(html: &str, prop: &str) -> Option<String> {
         let tl = &low[s..end];
         if tl.contains(&format!("\"{prop}\"")) || tl.contains(&format!("'{prop}'")) {
             if let Some(c) = tl.find("content=") {
-                let q = tag.as_bytes().get(c + 8).copied().unwrap_or(b'"') as char;
-                let rest = &tag[c + 9..];
-                if let Some(e) = rest.find(q) {
+                // guillemet ASCII obligatoire ; sinon (« content=> », caractère accentué…) on passe
+                let q = tag.as_bytes().get(c + 8).copied().unwrap_or(b' ');
+                if q != b'"' && q != b'\'' {
+                    pos = end;
+                    continue;
+                }
+                let Some(rest) = tag.get(c + 9..) else {
+                    pos = end;
+                    continue;
+                };
+                if let Some(e) = rest.find(q as char) {
                     return Some(decode_entities(&rest[..e]).trim().to_string());
                 }
             }
@@ -894,5 +902,13 @@ mod tests {
         assert_eq!(r.steps.len(), 4, "sans « Vous aimerez aussi »");
         assert!(r.image.ends_with("pezzone.jpg"));
         assert!(parse_page("<html><h1>Rien</h1><p>texte</p></html>").is_none());
+    }
+
+    #[test]
+    fn meta_mal_formee_sans_panne() {
+        assert_eq!(meta_content("<meta property=\"og:title\" content=>", "og:title"), None);
+        assert_eq!(meta_content("<meta property=\"og:title\" content=é>", "og:title"), None);
+        assert_eq!(meta_content("<meta property='og:title' content='Tarte'>", "og:title").as_deref(), Some("Tarte"));
+        assert_eq!(crate::api::url_decode("%aé%41"), "%aéA");
     }
 }

@@ -57,7 +57,9 @@ pub fn url_decode(s: &str) -> String {
         match b[i] {
             b'+' => out.push(b' '),
             b'%' if i + 2 < b.len() => {
-                if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                // sur les octets : « %aé » ne doit pas couper un caractère en deux
+                let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+                if let Some(v) = hex {
                     out.push(v);
                     i += 2;
                 } else {
@@ -457,7 +459,10 @@ fn route(req: &Req, data: &Mutex<Data>) -> Result<Resp, Resp> {
         ("POST", "synchro", None, _) => {
             let v = req.json()?;
             let mut d = lock(data);
-            Resp::ok(crate::sync::synchro(&mut d, &v))
+            match crate::sync::synchro(&mut d, &v) {
+                Ok(r) => Resp::ok(r),
+                Err(e) => Resp::err(400, &e),
+            }
         }
         ("PUT", "photo-fichier", Some(name), None) => {
             if !backup::photo_file(name).is_some_and(|f| f == name) {

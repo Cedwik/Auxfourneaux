@@ -1691,7 +1691,7 @@ function accountSection() {
   }
   if (isOwner()) out.push(...accountsAdmin());
   out.push(h('div', { class: 'section' }, h('h2', { text: 'Appli Android' })),
-    h('p', { class: 'hint', text: 'Paramètres > Site Aux Fourneaux, avec l\'adresse de ce site et le code d\'accès. Recettes, courses et le reste se mettent à jour tout seuls des deux côtés.' }),
+    h('p', { class: 'hint', text: 'Dans l\'appli : Paramètres > Compte, avec l\'adresse Tailscale de ce site (100.x.y.z:18455 ou nom.ts.net:18455) et votre nom, ou le code d\'accès. Recettes, courses et le reste se mettent à jour tout seuls des deux côtés.' }),
     V.appli ? h('a', { class: 'btn', href: '/telecharger/Aux-Fourneaux.apk', download: '' }, 'Télécharger l\'appli ' + V.appli) : null);
   return out;
 }
@@ -1730,7 +1730,13 @@ function accountsAdmin() {
   return [h('div', { class: 'section' }, h('h2', { text: 'Comptes de la maison' })), box,
     h('div', { class: 'btn-col', style: 'margin-top:10px' },
       h('button', { class: 'btn primary block', type: 'button', onclick: () => invite('membre') }, 'Inviter : avec sa propre cuisine'),
-      h('button', { class: 'btn block', type: 'button', onclick: () => invite('lecture') }, 'Inviter : regarde seulement'))];
+      h('button', { class: 'btn block', type: 'button', onclick: () => invite('lecture') }, 'Inviter : regarde seulement')),
+    h('div', { class: 'section' }, h('h2', { text: 'Sessions' })),
+    h('p', { class: 'hint', text: 'Déconnecte tous les autres navigateurs et téléphones connectés (sauf celui-ci). L\'appli reliée par le code d\'accès n\'est pas concernée : pour elle, changez le code sur le Zima.' }),
+    h('button', { class: 'btn block', type: 'button', onclick: () => confirmBox('Déconnecter tous les autres appareils ?', 'Déconnecter', () => act(async () => {
+      const j = await api('POST', '/api/sessions/fermer', {});
+      toast(j.fermees ? plural(j.fermees, 'session fermée', 'sessions fermées') + '.' : 'Aucune autre session ouverte.');
+    })) }, 'Déconnecter les autres appareils')];
 }
 
 // ---------- Affichage ----------

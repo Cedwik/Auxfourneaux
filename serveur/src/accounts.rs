@@ -104,6 +104,20 @@ impl Accounts {
         let file = dir.join("comptes.json");
         let mut a: Accounts = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         a.file = file;
+        // photos de profil : dossier à part (avant : mêlées aux photos de recettes, que la synchro peut écrire et effacer)
+        let new_dir = dir.join("photos-comptes");
+        let _ = std::fs::create_dir_all(&new_dir);
+        if let Ok(rd) = std::fs::read_dir(dir.join("photos")) {
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().to_string();
+                if let Some(id) = n.strip_prefix("compte-").and_then(|x| x.strip_suffix(".img")) {
+                    let dst = new_dir.join(format!("{id}.img"));
+                    if !dst.exists() {
+                        let _ = std::fs::rename(e.path(), &dst);
+                    }
+                }
+            }
+        }
         a
     }
 
@@ -201,7 +215,7 @@ impl Accounts {
     }
 
     pub fn photo_path(&self, id: &str) -> PathBuf {
-        self.file.with_file_name("photos").join(format!("compte-{id}.img"))
+        self.file.with_file_name("photos-comptes").join(format!("{id}.img"))
     }
 }
 

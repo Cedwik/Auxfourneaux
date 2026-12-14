@@ -103,7 +103,7 @@ final class Sync {
         return http(method, addr + path, body == null ? null : body.toString().getBytes("UTF-8"), body == null ? null : "application/json", Secret.get(c), max);
     }
 
-    /** Adresse propre (« zima:18455 » → « http://zima:18455 ») ou null si elle est refusée ; la raison dans why[0]. */
+    /** Adresse propre (« 100.101.102.103:18455 » → « http://100.101.102.103:18455 ») ou null si elle est refusée ; la raison dans why[0]. */
     static String cleanAddress(String raw, String[] why) {
         String a = raw == null ? "" : raw.trim();
         while (a.endsWith("/")) a = a.substring(0, a.length() - 1);
@@ -115,13 +115,14 @@ final class Sync {
         if (a.startsWith("https://")) return a;
         // http : seulement à l'intérieur de Tailscale, dont le tunnel est chiffré
         if (tailscaleHost(host)) return a;
-        why[0] = "En http, seules les adresses Tailscale sont acceptées (100.x.y.z, nom-du-zima ou nom.ts.net). Sinon, utilisez https://.";
+        why[0] = "En http, seules les adresses Tailscale sont acceptées : 100.x.y.z:18455 ou nom-du-zima.xxx.ts.net:18455 (un nom court comme « zima » ne l'est plus). Sinon, utilisez https://.";
         return null;
     }
 
     static boolean tailscaleHost(String host) {
         if (host.endsWith(".ts.net")) return true;
-        if (!host.contains(".")) return host.matches("[a-z0-9-]+"); // nom court MagicDNS (« zima »)
+        // (un nom court comme « zima » n'est plus accepté : s'il est résolu par la box au lieu de Tailscale,
+        // le code ou la session partirait en clair sur le Wi-Fi)
         String[] p = host.split("\\.");
         if (p.length != 4) return false;
         try {

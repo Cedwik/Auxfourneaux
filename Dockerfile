@@ -3,6 +3,7 @@ FROM rust:1.88-slim-bookworm AS build
 WORKDIR /src
 COPY serveur/Cargo.toml serveur/Cargo.lock ./
 COPY serveur/src ./src
+COPY serveur/vendor ./vendor
 RUN cargo build --release --locked
 
 # Image finale minimale : pas de shell, pas de gestionnaire de paquets.

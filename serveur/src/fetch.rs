@@ -32,7 +32,21 @@ pub fn public_ip(ip: &IpAddr) -> bool {
                 return public_ip(&IpAddr::V4(v4));
             }
             let s = v.segments();
+            let v4_at = |hi: u16, lo: u16| IpAddr::V4(std::net::Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8));
+            // adresses IPv6 qui contiennent une adresse IPv4 : on juge l'IPv4
+            if s[..6] == [0, 0, 0, 0, 0, 0] && !v.is_loopback() && !v.is_unspecified() {
+                return public_ip(&v4_at(s[6], s[7])); // ::a.b.c.d (compatible)
+            }
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return public_ip(&v4_at(s[6], s[7])); // NAT64
+            }
+            if s[0] == 0x2002 {
+                return public_ip(&v4_at(s[1], s[2])); // 6to4
+            }
             !(v.is_loopback()
+                || (s[0] == 0x64 && s[1] == 0xff9b) // NAT64 local (64:ff9b:1::/48)
+                || (s[0] == 0x2001 && s[1] == 0) // Teredo : IPv4 cachée
+                || (s[0] & 0xffc0) == 0xfec0 // site local (ancien)
                 || v.is_unspecified()
                 || v.is_multicast()
                 || (s[0] & 0xfe00) == 0xfc00 // unique local
@@ -170,5 +184,21 @@ mod tests {
         std::env::remove_var("FOURNEAUX_TEST_RESEAU_LOCAL");
         let e = get("http://127.0.0.1:9/", 1000, "*/*").err().unwrap();
         assert_eq!(e, "Cette adresse n'est pas autorisée.");
+    }
+}
+
+#[cfg(test)]
+mod tests_ipv6 {
+    use super::public_ip;
+    use std::net::IpAddr;
+
+    #[test]
+    fn ipv6_qui_cachent_une_adresse_interne() {
+        for a in ["::7f00:1", "::a00:1", "64:ff9b::a00:1", "64:ff9b::7f00:1", "2002:c0a8:101::1", "2002:7f00:1::", "fec0::1", "2001:0::1", "64:ff9b:1::1", "::1", "fe80::1", "fd00::1"] {
+            assert!(!public_ip(&a.parse::<IpAddr>().unwrap()), "{a} devrait être refusée");
+        }
+        for a in ["2a00:1450:4007:80f::200e", "64:ff9b::808:808", "2002:808:808::1"] {
+            assert!(public_ip(&a.parse::<IpAddr>().unwrap()), "{a} devrait être acceptée");
+        }
     }
 }

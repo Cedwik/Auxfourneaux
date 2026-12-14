@@ -38,7 +38,8 @@ pub fn export(d: &Data) -> Result<Vec<u8>, String> {
 /// Nom de fichier sûr d'une photo (« /data/…/photos/p1.jpg » ou « photos/p1.jpg » → « p1.jpg »).
 pub fn photo_file(path: &str) -> Option<String> {
     let name = path.rsplit(['/', '\\']).next()?.trim();
-    if name.is_empty() || name.len() > 100 || name.starts_with('.') {
+    // « compte-… » : ancien nom des photos de profil, jamais une photo de recette
+    if name.is_empty() || name.len() > 100 || name.starts_with('.') || name.starts_with("compte-") {
         return None;
     }
     if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-') {

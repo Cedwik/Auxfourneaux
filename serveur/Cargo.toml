@@ -15,6 +15,11 @@ getrandom = "=0.2.15"
 sha2 = "=0.10.8"
 argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "password-hash"] }
 
+# tiny_http 0.12.0 avec un correctif local (vendor/tiny_http/src/util/equal_reader.rs) :
+# un Content-Length énorme faisait réserver toute la mémoire annoncée et arrêtait le serveur.
+[patch.crates-io]
+tiny_http = { path = "vendor/tiny_http" }
+
 [profile.release]
 opt-level = 3
 lto = true
