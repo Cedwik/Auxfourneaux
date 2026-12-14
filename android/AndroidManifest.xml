@@ -30,6 +30,7 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="stateHidden|adjustResize" />
         <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".SharedActivity" android:exported="false" />
         <activity android:name=".ColorsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ReferenceActivity" android:exported="false" />
         <activity android:name=".ConvertActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />

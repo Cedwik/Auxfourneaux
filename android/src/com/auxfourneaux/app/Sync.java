@@ -38,6 +38,71 @@ final class Sync {
     static String address(Context c) { return prefs(c).getString("address", ""); }
     static boolean configured(Context c) { return !address(c).isEmpty() && !Secret.get(c).isEmpty(); }
 
+    /** Préfixe du secret quand l'appli est reliée par un compte (nom et mot de passe) : le jeton de session suit. */
+    static final String SESSION = "session:";
+
+    /** Relié avec un compte (sinon avec le code d'accès du propriétaire). */
+    static boolean byAccount(Context c) { return Secret.get(c).startsWith(SESSION); }
+
+    /**
+     * Connexion par nom et mot de passe : renvoie le jeton de session (le mot de passe n'est jamais gardé).
+     * En cas de refus, le message est dans why[0] et la réponse est null.
+     */
+    static String login(String addr, String name, String password, String[] why) {
+        try {
+            JSONObject b = new JSONObject().put("nom", name).put("mdp", password);
+            HttpURLConnection k = (HttpURLConnection) new URL(addr + "/api/connexion").openConnection();
+            k.setInstanceFollowRedirects(false);
+            k.setConnectTimeout(10000);
+            k.setReadTimeout(30000);
+            k.setRequestMethod("POST");
+            k.setRequestProperty("User-Agent", "AuxFourneaux-Android");
+            k.setRequestProperty("X-Fourneaux", "1");
+            k.setRequestProperty("Content-Type", "application/json");
+            byte[] data = b.toString().getBytes("UTF-8");
+            k.setDoOutput(true);
+            k.setFixedLengthStreamingMode(data.length);
+            OutputStream out = k.getOutputStream();
+            out.write(data);
+            out.close();
+            int st = k.getResponseCode();
+            String token = null;
+            if (st == 200) {
+                java.util.List<String> cookies = k.getHeaderFields().get("Set-Cookie");
+                if (cookies != null) for (String ck : cookies) {
+                    String v = ck.split(";")[0].trim();
+                    if (v.startsWith("af_session=")) token = v.substring(11);
+                }
+            }
+            k.disconnect();
+            if (st == 401) { why[0] = "Nom ou mot de passe incorrect."; return null; }
+            if (st == 429) { why[0] = "Trop d'essais : réessayez dans 15 minutes."; return null; }
+            if (st != 200) { why[0] = st == 404 ? "Ce n'est pas l'adresse du site Aux Fourneaux (ou il est trop ancien)." : "Le site a répondu " + st + "."; return null; }
+            if (token == null || !token.matches("[0-9a-f]{64}")) { why[0] = "Réponse du site incorrecte."; return null; }
+            return token;
+        } catch (Exception e) {
+            why[0] = "Site injoignable. Tailscale est-il allumé ?";
+            return null;
+        }
+    }
+
+    /** Ferme la session sur le site (en arrière-plan, avec l'identifiant pris avant de l'effacer). */
+    static void endSession(final String addr, final String cred) {
+        if (addr == null || cred == null || !cred.startsWith(SESSION)) return;
+        new Thread(new Runnable() {
+            public void run() {
+                try { http("POST", addr + "/api/deconnexion", "{}".getBytes("UTF-8"), "application/json", cred, 4096); } catch (Exception ignored) { }
+            }
+        }).start();
+    }
+
+    /** Petit appel au site avec les identifiants enregistrés (JSON en entrée et en sortie). */
+    static Http api(Context c, String method, String path, JSONObject body, int max) throws Exception {
+        String addr = cleanAddress(address(c), new String[1]);
+        if (addr == null) throw new Exception("adresse");
+        return http(method, addr + path, body == null ? null : body.toString().getBytes("UTF-8"), body == null ? null : "application/json", Secret.get(c), max);
+    }
+
     /** Adresse propre (« zima:18455 » → « http://zima:18455 ») ou null si elle est refusée ; la raison dans why[0]. */
     static String cleanAddress(String raw, String[] why) {
         String a = raw == null ? "" : raw.trim();
@@ -177,7 +242,7 @@ final class Sync {
         String addr = cleanAddress(address(c), why);
         if (addr == null) return why[0];
         String code = Secret.get(c);
-        if (code.isEmpty()) return "Indiquez le code d'accès du site.";
+        if (code.isEmpty()) return "Connectez-vous au site dans Paramètres > Compte.";
 
         // 1. État du téléphone et état commun de la dernière fois
         String[] raw = new String[FILES.length];
@@ -258,6 +323,9 @@ final class Sync {
                 }
             } catch (Exception ignored) { }
         }
+        // cuisine de ce téléphone (pour ne pas mélanger deux cuisines si l'on change de compte)
+        SharedPreferences kp = c.getSharedPreferences("cuisine", 0);
+        if (!kp.contains("id") && !byAccount(c)) kp.edit().putString("id", "principale").apply();
         prefs(c).edit().putLong("last", System.currentTimeMillis()).putString("hash", localHash(c)).putLong("rev", m.optLong("rev", -1)).apply();
         ListWidget.refresh(c);
         return null;
@@ -277,7 +345,7 @@ final class Sync {
         byte[] body = new byte[0];
 
         String error() {
-            if (status == 401) return "Code d'accès refusé par le site.";
+            if (status == 401) return "Connexion refusée par le site : reconnectez-vous dans Paramètres > Compte.";
             if (status == 429) return "Trop d'essais avec un mauvais code : réessayez dans 15 minutes.";
             try {
                 String e = new JSONObject(new String(body, "UTF-8")).optString("erreur", "");
@@ -295,7 +363,11 @@ final class Sync {
         k.setConnectTimeout(10000);
         k.setReadTimeout(30000);
         k.setRequestMethod(method);
-        k.setRequestProperty("X-Fourneaux-Code", code);
+        if (code.startsWith(SESSION)) {
+            // compte : jeton de session, comme le navigateur (en-tête exigé pour les écritures)
+            k.setRequestProperty("Cookie", "af_session=" + code.substring(SESSION.length()));
+            k.setRequestProperty("X-Fourneaux", "1");
+        } else k.setRequestProperty("X-Fourneaux-Code", code);
         k.setRequestProperty("User-Agent", "AuxFourneaux-Android");
         if (data != null) {
             k.setDoOutput(true);

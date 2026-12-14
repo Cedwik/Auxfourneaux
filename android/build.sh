@@ -5,7 +5,7 @@ set -e
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 SDK=${SDK:-/home/claude/sdk}
 JAR=$SDK/android-34.jar
-VC=15; VN=0.15
+VC=16; VN=0.16
 cd "$(dirname "$0")"
 # Clé de signature : jamais dans le dépôt. Fichier et mot de passe fournis par l'environnement.
 KS_FILE=${KS_FILE:-keystore.jks}

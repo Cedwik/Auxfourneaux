@@ -38,7 +38,7 @@ final class Update {
     /** Au démarrage : au plus toutes les 3 heures ; manual = bouton « Vérifier les mises à jour ». */
     static void check(final Activity a, final boolean manual) {
         final Context c = a.getApplicationContext();
-        if (!Sync.configured(c) || busy) { if (manual) toast(a, "Reliez d'abord le site (adresse et code)."); return; }
+        if (!Sync.configured(c) || busy) { if (manual) toast(a, "Connectez d'abord l'appli au site (Paramètres > Compte)."); return; }
         long now = System.currentTimeMillis();
         if (!manual && now - Sync.prefs(c).getLong("updChecked", 0) < CHECK_EVERY) return;
         Sync.prefs(c).edit().putLong("updChecked", now).apply();
