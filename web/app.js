@@ -741,7 +741,8 @@ function viewSharedRecipe(kid, rid) {
     const meta = h('div', { class: 'meta' });
     const addMeta = (l, v) => { if (v) meta.append(h('span', {}, l + ' ', h('b', { text: v }))); };
     addMeta('Préparation', fmtMin(r.prep)); addMeta('Cuisson', fmtMin(r.cook)); addMeta('Repos', fmtMin(r.rest));
-    const copy = canEdit() ? h('button', { class: 'btn primary big block', type: 'button', style: 'margin-bottom:14px', onclick: () => act(async () => {
+    const cook = h('button', { class: 'btn primary big block', type: 'button', style: 'margin-bottom:10px', onclick: () => startCook(r.id, null, r) }, icon('flame'), 'Aux fourneaux');
+    const copy = canEdit() ? h('button', { class: 'btn block', type: 'button', style: 'margin-bottom:14px', onclick: () => act(async () => {
       const j = await api('POST', '/api/cuisine/' + encodeURIComponent(kid) + '/copier', { id: r.id });
       S.data = await api('GET', '/api/tout');
       toast('« ' + j.name + ' » est copiée dans vos recettes.');
@@ -751,7 +752,7 @@ function viewSharedRecipe(kid, rid) {
       r.photo ? h('div', { class: 'recipe-hero' }, h('img', { src: sharedPhoto(r, kid), alt: '' })) : null,
       h('h1', { class: 'recipe-title', text: r.name }),
       h('p', { class: 'muted', style: 'margin:-6px 0 10px', text: 'Recette de ' + o.nom }),
-      meta, copy,
+      meta, cook, copy,
       h('div', { class: 'cols' },
         h('div', { class: 'card' }, h('h2', { style: 'font-size:20px', text: 'Ingrédients (' + yieldText(r.servings, r.unit) + ')' }),
           h('ul', { class: 'ings' }, r.ings.map(g => { const [q, nm] = ingParts(g); return h('li', {}, h('span', { class: 'q', text: q }), h('span', { text: nm })); }))),
@@ -1088,8 +1089,13 @@ function viewEdit(id) {
 
 const C = { id: 0, page: 0, servings: 0, wake: null, rec: null, listening: false };
 
-function startCook(id, servings) {
-  const r = recipe(id); if (!r) return;
+/** Recette du mode cuisine : la sienne, ou celle d'une cuisine partagée (C.shared). */
+const cookRecipe = () => C.shared || recipe(C.id);
+
+/** shared : recette d'une cuisine partagée, cuisinée sans la copier. */
+function startCook(id, servings, shared) {
+  C.shared = shared || null;
+  const r = C.shared || recipe(id); if (!r) return;
   T.unlockAudio();
   C.id = r.id; C.page = 0; C.servings = servings || view.servings[r.id] || r.servings; C.checked = new Set();
   C.el = h('div', { class: 'cook', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Mode cuisine : ' + r.name });
@@ -1118,16 +1124,17 @@ function cookKeys(e) {
 }
 
 function cookMove(dir) {
-  const r = recipe(C.id); if (!r) return;
+  const r = cookRecipe(); if (!r) return;
   const last = r.steps.length;
-  if (dir > 0 && C.page >= last) { stopCook(); toast('Bon appétit !'); if (opt('journal') && canEdit()) cookedDialog(r); return; }
+  // (journal : seulement pour ses propres recettes)
+  if (dir > 0 && C.page >= last) { const own = !C.shared; stopCook(); toast('Bon appétit !'); if (own && opt('journal') && canEdit()) cookedDialog(r); return; }
   const p = Math.max(0, Math.min(last, C.page + dir));
   if (p === C.page) return;
   C.page = p; drawCook(dir);
 }
 
 function drawCook(dir) {
-  const r = recipe(C.id);
+  const r = cookRecipe();
   if (!r || !C.el) return;
   const last = r.steps.length;
   const ings = scaledIngs({ ...r, servings: r.servings }).map(g => ({ ...g, q: g.q * C.servings / (view.servings[r.id] || r.servings) }));
@@ -1188,7 +1195,7 @@ function startVoice() {
   rec.lang = 'fr-FR'; rec.continuous = true; rec.interimResults = false;
   rec.onresult = e => {
     const t = norm(e.results[e.results.length - 1][0].transcript);
-    const r = recipe(C.id);
+    const r = cookRecipe();
     if (/suivant|apres|ensuite/.test(t)) cookMove(1);
     else if (/precedent|retour|avant/.test(t)) cookMove(-1);
     else if (/repet/.test(t) && r && C.page > 0) say(r.steps[C.page - 1]);
