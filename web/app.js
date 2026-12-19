@@ -804,23 +804,34 @@ function shareText(r, ings) {
 
 /**
  * Copie un texte. navigator.clipboard n'existe qu'en https : sur le site en http (Tailscale),
- * on passe par une zone de texte cachée et execCommand('copy'), qui marche partout.
+ * on sélectionne le texte dans une vraie zone de saisie (celle qu'on montre, si on la donne) et on
+ * appelle execCommand('copy'). Sur téléphone, une zone invisible ou minuscule ne se sélectionne pas :
+ * celle de secours a une taille normale, posée hors de l'écran (même méthode que clipboard.js).
+ * Renvoie vrai seulement si le texte entier était bien sélectionné au moment de copier.
  */
-async function copyText(text) {
+async function copyText(text, field) {
   if (navigator.clipboard && window.isSecureContext) {
     try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* on tente l'autre façon */ }
   }
-  const t = document.createElement('textarea');
-  t.value = text;
-  t.setAttribute('readonly', '');
-  t.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';
-  document.body.append(t);
+  let t = field, temp = false;
+  if (!t) {
+    temp = true;
+    t = document.createElement('textarea');
+    t.value = text;
+    t.setAttribute('readonly', '');
+    t.style.cssText = 'position:absolute;left:-9999px;top:' + (window.pageYOffset || 0) + 'px;font-size:16px;border:0;padding:0;margin:0;width:20em;height:3em';
+    document.body.append(t);
+  }
+  const ro = t.readOnly;
+  t.readOnly = false; // certains téléphones refusent de sélectionner un champ en lecture seule
   t.focus();
   t.select();
-  t.setSelectionRange(0, text.length);
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-  t.remove();
+  t.setSelectionRange(0, t.value.length);
+  let ok = t.selectionStart === 0 && t.selectionEnd === t.value.length && t.value === text;
+  try { ok = document.execCommand('copy') && ok; } catch (e) { ok = false; }
+  t.readOnly = ro;
+  if (temp) t.remove();
+  else t.setSelectionRange(0, t.value.length); // le lien reste sélectionné : on peut aussi le copier à la main
   return ok;
 }
 
@@ -1743,10 +1754,11 @@ function accountsAdmin() {
     const j = await api('POST', '/api/invitations', { role });
     const link = location.origin + '/#invitation=' + j.jeton;
     draw();
+    const linkField = h('input', { type: 'text', value: link, readonly: true, onfocus: e => e.target.select(), 'aria-label': 'Lien' });
     dialog('Lien d\'invitation', close => h('div', {},
       h('p', { class: 'muted', text: 'À envoyer à la personne (valable 7 jours, une seule fois). Elle doit être sur votre Tailscale pour ouvrir le site.' }),
-      h('input', { type: 'text', value: link, readonly: true, onfocus: e => e.target.select(), 'aria-label': 'Lien' }),
-      h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: async () => toast(await copyText(link) ? 'Lien copié.' : 'Copie impossible : appuyez longuement sur le lien pour le copier.') }, 'Copier'),
+      linkField,
+      h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: async () => toast(await copyText(link, linkField) ? 'Lien copié.' : 'Copie impossible : appuyez longuement sur le lien pour le copier.') }, 'Copier'),
         h('a', { class: 'btn', href: 'https://wa.me/?text=' + encodeURIComponent('Rejoins-moi sur Aux Fourneaux : ' + link), target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp'),
         h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); share('Aux Fourneaux', 'Rejoins-moi sur Aux Fourneaux : ' + link); } }, 'Partager'))));
   });
