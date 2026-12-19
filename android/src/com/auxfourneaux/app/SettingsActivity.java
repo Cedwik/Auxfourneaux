@@ -120,9 +120,7 @@ public class SettingsActivity extends Screen {
         hint(Sync.configured(this)
                 ? "L'application va sur Internet pour importer une recette depuis un lien, et sur votre Zima (par Tailscale) pour se synchroniser avec le site."
                 : "Tout reste sur ce téléphone. L'application ne va sur Internet que pour importer une recette depuis un lien.");
-        if (Sync.configured(this)) addButton("Vérifier les mises à jour de l'appli", false, new View.OnClickListener() {
-            public void onClick(View v) { Update.check(SettingsActivity.this, true); }
-        });
+        hint("Les mises à jour arrivent par le Play Store.");
     }
 
     private EditText field(String hintText, int type) {

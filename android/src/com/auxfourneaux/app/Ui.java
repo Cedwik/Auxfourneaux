@@ -58,6 +58,28 @@ final class Ui {
             if (android.os.Build.VERSION.SDK_INT >= 27) f |= android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
         w.getDecorView().setSystemUiVisibility(f);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            android.view.WindowInsetsController ic = w.getInsetsController();
+            if (ic != null) ic.setSystemBarsAppearance(luminance(opaque) > 0.5 ? light : 0, light);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            // Android 15+ : l'écran passe sous les barres du système (obligatoire pour le Play Store).
+            // Le contenu est décalé de la hauteur des barres, de l'encoche et du clavier ouvert.
+            android.view.View content = w.getDecorView().findViewById(android.R.id.content);
+            if (content != null) {
+                content.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {
+                    public android.view.WindowInsets onApplyWindowInsets(android.view.View v, android.view.WindowInsets ins) {
+                        android.graphics.Insets b = ins.getInsets(android.view.WindowInsets.Type.systemBars()
+                                | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                        v.setPadding(b.left, b.top, b.right, b.bottom);
+                        return android.view.WindowInsets.CONSUMED;
+                    }
+                });
+                content.requestApplyInsets();
+            }
+        }
     }
 
     /** Luminance perçue de 0 (noir) à 1 (blanc), transparence ignorée. */
