@@ -63,6 +63,14 @@ public class CookingActivity extends Screen {
                     public void onClick(View v) { Timers.cancel(CookingActivity.this, t.id); build(); }
                 });
                 row.addView(x);
+                if (t.rid > 0) {
+                    // toucher le minuteur ramène à sa recette, à son étape
+                    row.setBackground(Ui.touch(Ui.round(this, Ui.ACC_LIGHT, 12, 0)));
+                    row.setContentDescription(t.label + ", toucher pour ouvrir la recette");
+                    row.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) { startActivity(Timers.openIntent(CookingActivity.this, t, 0)); }
+                    });
+                }
                 body.addView(row, Ui.margins(this, -1, -2, 0, 0, 0, 8));
             }
             if (!Timers.exactAllowed(this)) {

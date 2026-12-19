@@ -744,6 +744,14 @@ public class MainActivity extends Activity {
                 }
             });
             r.addView(pp, Ui.margins(this, Ui.dp(this, 48), Ui.dp(this, 48), 10, 0, 0, 0));
+            if (tt.rid > 0) {
+                // minuteur d'une recette : le toucher ramène à la recette, à son étape
+                r.setBackground(Ui.touch(Ui.round(this, 0x00000000, 10, 0)));
+                r.setContentDescription(tt.label + ", toucher pour ouvrir la recette");
+                r.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View x) { startActivity(Timers.openIntent(MainActivity.this, tt, 0)); }
+                });
+            }
             card.addView(r);
         }
         card.setOnClickListener(new View.OnClickListener() {

@@ -313,11 +313,12 @@ const T = {
   notify(title, body) {
     try { if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body, icon: 'icone-192.png', tag: title + body }); } catch (e) { /* rien */ }
   },
-  start(label, secs, stirs = 0) {
+  /** rid, step : recette (à soi) et étape d'où vient le minuteur ; le toucher y ramène. */
+  start(label, secs, stirs = 0, rid = 0, step = 0) {
     this.unlockAudio();
     if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     const dur = secs * 1000;
-    this.list.push({ id: Date.now(), label, end: Date.now() + dur, left: 0, dur, stirs, stirDone: 0, sid: Share.newId(), sig: '', maj: 0, known: false });
+    this.list.push({ id: Date.now(), label, end: Date.now() + dur, left: 0, dur, stirs, stirDone: 0, sid: Share.newId(), sig: '', maj: 0, known: false, rid, step });
     this.save();
     toast('Minuteur lancé : ' + label);
     tick(); render(); Share.soon();
@@ -466,7 +467,11 @@ function timersCard() {
     T.list.map(t => {
       const ring = T.ringing.has(t.id);
       return h('div', { class: 'timer-row' },
-        h('div', { class: 'n' }, t.label, t.stirs ? h('small', { text: 'remué ' + t.stirDone + ' sur ' + t.stirs }) : null),
+        t.rid && recipe(t.rid)
+          ? h('button', { class: 'n', type: 'button', style: 'background:none;border:0;padding:0;text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:44px',
+              'aria-label': t.label + ', ouvrir la recette', onclick: () => startCook(t.rid, null, null, t.step) },
+              t.label, t.stirs ? h('small', { text: 'remué ' + t.stirDone + ' sur ' + t.stirs }) : null)
+          : h('div', { class: 'n' }, t.label, t.stirs ? h('small', { text: 'remué ' + t.stirDone + ' sur ' + t.stirs }) : null),
         h('span', { class: 'v', 'data-timer': t.id, text: t.left ? 'En pause ' + clock(t.left) : t.end > now ? clock(t.end - now) : 'Terminé' }),
         ring ? h('button', { class: 'btn primary', type: 'button', onclick: () => { T.cancel(t.id); render(); } }, 'Arrêter')
           : iconBtn(t.left ? 'play' : 'pause', t.left ? 'Reprendre ' + t.label : 'Mettre ' + t.label + ' en pause', () => { t.left ? T.resume(t.id) : T.pause(t.id); render(); }, 'filled'),
@@ -1021,7 +1026,8 @@ function viewRecipe(id) {
         const j = await api('POST', '/api/recette/' + r.id + '/courses', { ings });
         S.data.list = j.list; toast(plural(j.added, 'ingrédient ajouté', 'ingrédients ajoutés') + ' à la liste de courses.');
       }) }, icon('cart'), 'Ajouter à la liste de courses'),
-      h('button', { class: 'btn block ghost', type: 'button', onclick: () => moldDialog(r) }, 'Adapter à mon moule')));
+      h('button', { class: 'btn block ghost', type: 'button', onclick: () => moldDialog(r) }, 'Adapter à mon moule'),
+      h('button', { class: 'btn block ghost', type: 'button', onclick: () => divideDialog(scaledIngs(r)) }, 'Diviser la préparation')));
 
   const right = h('div', { class: 'stack' },
     h('div', { class: 'card' }, h('h2', { style: 'font-size:20px', text: 'Préparation' }),
@@ -1044,6 +1050,41 @@ function viewRecipe(id) {
       r.video ? h('a', { class: 'btn block', href: r.video, target: '_blank', rel: 'noopener noreferrer' }, icon('play'), 'Voir la recette en vidéo') : null,
       r.source ? h('a', { class: 'btn block', href: r.source, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir sur ' + r.source.replace(/^https?:\/\/(www\.)?/, '').split(/[/?#:]/)[0]) : null) : null);
   return shell(box, { back: '#/recettes', label: 'Recette', actions });
+}
+
+/**
+ * « Diviser la préparation » : poids total ÷ nombre de parts. Le total est proposé d'après les
+ * ingrédients en grammes et en litres (1 ml compté 1 g) ; on le corrige après avoir pesé.
+ */
+function divideDialog(ings) {
+  const MASS = { mg: 0.001, g: 1, kg: 1000 }, VOL = { ml: 1, cl: 10, dl: 100, l: 1000 };
+  let est = 0, skipped = 0;
+  for (const g of ings) {
+    const u = String(g.u || '').trim().toLowerCase();
+    if (!(g.q > 0)) skipped++;
+    else if (MASS[u]) est += g.q * MASS[u];
+    else if (VOL[u]) est += g.q * VOL[u];
+    else skipped++;
+  }
+  const num = v => { const x = parseFloat(String(v).replace(',', '.')); return Number.isFinite(x) ? x : 0; };
+  const fmt = v => v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10).replace('.', ',');
+  dialog('Diviser la préparation', close => {
+    const total = h('input', { type: 'text', inputmode: 'decimal', value: est > 0 ? String(Math.round(est)) : '', placeholder: 'Ex. : 540', 'aria-label': 'Poids total en grammes' });
+    const parts = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'Ex. : 6', 'aria-label': 'Nombre de parts' });
+    const out = h('div', { role: 'status', style: 'font-size:28px;font-weight:800;color:var(--acc);text-align:center;min-height:44px;margin:14px 0 4px' });
+    const upd = () => {
+      const t = num(total.value), n = num(parts.value);
+      out.textContent = t > 0 && t <= 1e6 && n >= 1 && n <= 1000 && n === Math.floor(n) ? fmt(t / n) + ' g par part' : '';
+    };
+    total.addEventListener('input', upd); parts.addEventListener('input', upd);
+    setTimeout(() => parts.focus(), 50);
+    return h('div', {},
+      h('label', { class: 'field' }, h('span', { text: 'Poids total de la préparation (g)' }), total),
+      h('p', { class: 'hint', text: est > 0 ? 'Calculé d\'après les ingrédients' + (skipped ? ', sans ceux comptés à la pièce ou à la cuillère' : '') + '. Pour être exact, pesez la préparation et corrigez.' : 'Pesez la préparation et indiquez son poids.' }),
+      h('label', { class: 'field' }, h('span', { text: 'En combien de parts ?' }), parts),
+      out,
+      h('div', { class: 'foot' }, h('button', { class: 'btn primary', type: 'button', onclick: close }, 'Fermer')));
+  });
 }
 
 function moldDialog(r) {
@@ -1191,11 +1232,12 @@ const C = { id: 0, page: 0, servings: 0, wake: null, rec: null, listening: false
 const cookRecipe = () => C.shared || recipe(C.id);
 
 /** shared : recette d'une cuisine partagée, cuisinée sans la copier. */
-function startCook(id, servings, shared) {
+function startCook(id, servings, shared, page = 0) {
   C.shared = shared || null;
   const r = C.shared || recipe(id); if (!r) return;
+  if (C.el) stopCook(); // déjà en mode cuisine (minuteur touché pendant une autre recette)
   T.unlockAudio();
-  C.id = r.id; C.page = 0; C.servings = servings || view.servings[r.id] || r.servings; C.checked = new Set();
+  C.id = r.id; C.page = Math.max(0, Math.min(page || 0, r.steps.length)); C.servings = servings || view.servings[r.id] || r.servings; C.checked = new Set();
   C.el = h('div', { class: 'cook', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Mode cuisine : ' + r.name });
   document.body.append(C.el);
   document.body.style.overflow = 'hidden';
@@ -1250,8 +1292,9 @@ function drawCook(dir) {
     const mins = (r.stepTimes || [])[C.page - 1] || 0;
     inner.append(h('div', { class: 'kicker', text: 'Étape ' + C.page + ' sur ' + last }), h('div', { class: 'step-text', text: temps(s) }),
       h('div', { class: 'btn-row timer-btn' },
-        mins ? h('button', { class: 'btn primary big', type: 'button', onclick: () => T.start(r.name + ', étape ' + C.page + ' (' + fmtMin(mins) + ')', mins * 60) }, icon('timer'), 'Minuteur ' + fmtMin(mins)) : null,
-        h('button', { class: 'btn big', type: 'button', onclick: () => freeTimer(r.name + ', étape ' + C.page) }, '+ Minuteur')));
+        mins ? h('button', { class: 'btn primary big', type: 'button', onclick: () => T.start(r.name + ', étape ' + C.page + ' (' + fmtMin(mins) + ')', mins * 60, 0, C.shared ? 0 : r.id, C.page) }, icon('timer'), 'Minuteur ' + fmtMin(mins)) : null,
+        h('button', { class: 'btn big', type: 'button', onclick: () => freeTimer(r.name + ', étape ' + C.page, C.shared ? 0 : r.id, C.page) }, '+ Minuteur'),
+        h('button', { class: 'btn big', type: 'button', 'aria-label': 'Diviser la préparation en parts', onclick: () => divideDialog(scaledIngs(r).map(g => ({ ...g, q: g.q * C.servings / (view.servings[r.id] || r.servings) }))) }, 'Diviser')));
     if (opt('read') && 'speechSynthesis' in window) say(s);
   }
   const page = h('div', { class: 'page' + (dir && opt('page') ? (dir > 0 ? ' turn-next' : ' turn-prev') : '') }, inner);
@@ -1273,10 +1316,10 @@ function drawCook(dir) {
   C.el.replaceChildren(bar, page, foot);
 }
 
-function freeTimer(label) {
+function freeTimer(label, rid = 0, step = 0) {
   dialog('Minuteur', close => {
     const m = h('input', { type: 'number', min: 1, max: 600, value: 10, inputmode: 'numeric' });
-    return h('form', { onsubmit: e => { e.preventDefault(); const v = Math.round(+m.value); if (!(v >= 1 && v <= 600)) return; close(); T.start(label + ' (' + fmtMin(v) + ')', v * 60); } },
+    return h('form', { onsubmit: e => { e.preventDefault(); const v = Math.round(+m.value); if (!(v >= 1 && v <= 600)) return; close(); T.start(label + ' (' + fmtMin(v) + ')', v * 60, 0, rid, step); } },
       field('Durée (minutes)', m), h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Annuler'), h('button', { class: 'btn primary', type: 'submit' }, 'Lancer')));
   });
 }
@@ -1297,7 +1340,7 @@ function startVoice() {
     if (/suivant|apres|ensuite/.test(t)) cookMove(1);
     else if (/precedent|retour|avant/.test(t)) cookMove(-1);
     else if (/repet/.test(t) && r && C.page > 0) say(r.steps[C.page - 1]);
-    else if (/minuteur|chrono/.test(t) && r && C.page > 0) { const mi = (r.stepTimes || [])[C.page - 1]; if (mi) T.start(r.name + ', étape ' + C.page + ' (' + fmtMin(mi) + ')', mi * 60); else toast('Pas de durée dans cette étape : touchez « + Minuteur ».'); }
+    else if (/minuteur|chrono/.test(t) && r && C.page > 0) { const mi = (r.stepTimes || [])[C.page - 1]; if (mi) T.start(r.name + ', étape ' + C.page + ' (' + fmtMin(mi) + ')', mi * 60, 0, C.shared ? 0 : r.id, C.page); else toast('Pas de durée dans cette étape : touchez « + Minuteur ».'); }
   };
   rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { toast('Sans accès au micro, la commande à la voix ne peut pas fonctionner.'); stopVoice(true); } };
   rec.onend = () => { if (C.listening && C.el) { try { rec.start(); } catch (e) { /* déjà lancé */ } } };

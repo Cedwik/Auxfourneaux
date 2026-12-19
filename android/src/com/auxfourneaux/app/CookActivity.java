@@ -283,6 +283,10 @@ public class CookActivity extends Activity {
         serv = getIntent().getIntExtra("serv", r.servings);
         moldFrom = getIntent().getIntExtra("moldFrom", 0);
         moldTo = getIntent().getIntExtra("moldTo", 0);
+        // ouvert depuis un minuteur : à son étape, et sa sonnerie s'arrête
+        int startPage = getIntent().getIntExtra("page", 0);
+        long stopTimer = getIntent().getLongExtra("stopTimer", 0);
+        if (stopTimer > 0) Timers.stop(this, stopTimer);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -364,6 +368,19 @@ public class CookActivity extends Activity {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
         cp.leftMargin = Ui.dp(this, 10);
         trow.addView(custom, cp);
+        TextView divide = Ui.button(this, "Diviser", false);
+        divide.setContentDescription("Diviser la préparation en parts");
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(0, -2, 1);
+        dp.leftMargin = Ui.dp(this, 10);
+        trow.addView(divide, dp);
+        divide.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                java.util.ArrayList<Qty.Ing> l = new java.util.ArrayList<>();
+                for (Qty.Ing g : r.ings) l.add(moldFrom > 0 && moldTo > 0
+                        ? Qty.scaled(g, r.servings * moldFrom * moldFrom, serv * moldTo * moldTo) : Qty.scaled(g, r.servings, serv));
+                Divide.show(CookActivity.this, l);
+            }
+        });
         root.addView(trow, Ui.margins(this, -1, -2, 0, 8, 0, 8));
         custom.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { askDuration(); }
@@ -392,6 +409,7 @@ public class CookActivity extends Activity {
         });
 
         setContentView(root);
+        page = Math.max(0, Math.min(startPage, r.steps.size())); // 0 sauf si ouvert depuis un minuteur
         show();
     }
 
@@ -472,7 +490,7 @@ public class CookActivity extends Activity {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         }
         String label = r.name + (page > 0 ? ", étape " + page : "") + " (" + label(secs) + ")";
-        Timers.start(this, label, secs);
+        Timers.start(this, label, secs, 0, r.id, page, serv);
         refreshTimers();
     }
 

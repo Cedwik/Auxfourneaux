@@ -28,6 +28,8 @@ final class Timers {
         long dur; int stirs, stirDone; // durée totale (ms), remuages prévus, remuages déjà rappelés
         // partage avec le casque par le site (voir SharedTimers)
         String sid = "", sig = ""; long maj; boolean known;
+        // recette d'où vient le minuteur (0 = aucune) : toucher le minuteur ou sa notification y ramène
+        long rid; int step, serv;
         boolean paused() { return left > 0; }
         /** Ce qui compte pour le partage : s'il change, le minuteur est renvoyé au site. */
         String signature() { return label + "|" + dur / 1000 + "|" + (paused() ? "pause|" + left / 1000 : "tourne|" + end / 1000); }
@@ -58,6 +60,9 @@ final class Timers {
                 t.sig = o.optString("sig", "");
                 t.maj = o.optLong("maj", 0);
                 t.known = o.optBoolean("known", false);
+                t.rid = o.optLong("rid", 0);
+                t.step = o.optInt("step", 0);
+                t.serv = o.optInt("serv", 0);
                 out.add(t);
             }
         } catch (Exception ignored) { }
@@ -69,16 +74,22 @@ final class Timers {
             JSONArray a = new JSONArray();
             for (T t : list) a.put(new JSONObject().put("id", t.id).put("label", t.label).put("end", t.end).put("left", t.left)
                     .put("dur", t.dur).put("stirs", t.stirs).put("stirDone", t.stirDone)
-                    .put("sid", t.sid).put("sig", t.sig).put("maj", t.maj).put("known", t.known));
+                    .put("sid", t.sid).put("sig", t.sig).put("maj", t.maj).put("known", t.known)
+                    .put("rid", t.rid).put("step", t.step).put("serv", t.serv));
             c.getSharedPreferences("timers", 0).edit().putString("list", a.toString()).apply();
         } catch (Exception ignored) { }
     }
 
     static void start(Context c, String label, int secs) { start(c, label, secs, 0); }
 
-    /** stirs : nombre de rappels « remuer » répartis pendant la cuisson. */
-    static synchronized void start(Context c, String label, int secs, int stirs) {
+    static void start(Context c, String label, int secs, int stirs) { start(c, label, secs, stirs, 0, 0, 0); }
+
+    /** stirs : nombre de rappels « remuer » répartis pendant la cuisson ; rid, step, serv : recette, étape et parts d'origine. */
+    static synchronized void start(Context c, String label, int secs, int stirs, long rid, int step, int serv) {
         T t = new T();
+        t.rid = rid;
+        t.step = step;
+        t.serv = serv;
         t.id = Store.nextId();
         t.label = label;
         t.dur = secs * 1000L;
@@ -207,9 +218,7 @@ final class Timers {
             do t.stirDone++; while (t.nextStir() > 0 && t.nextStir() <= now + 5000); // remuages manqués (téléphone en veille) : un seul rappel
             save(c, list);
             channels(c);
-            PendingIntent open = PendingIntent.getActivity(c, 2,
-                    new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent open = openPi(c, t, 0);
             Notification n = new Notification.Builder(c, CH_STIR)
                     .setSmallIcon(R.drawable.ic_timer)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -241,9 +250,7 @@ final class Timers {
 
     private static void showPaused(Context c, T t) {
         channels(c);
-        PendingIntent open = PendingIntent.getActivity(c, 2,
-                new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = openPi(c, t, 0);
         Notification n = new Notification.Builder(c, CH_RUN)
                 .setSmallIcon(R.drawable.ic_timer)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -279,15 +286,36 @@ final class Timers {
                 .setSmallIcon(R.drawable.ic_timer)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentTitle("Minuteur terminé")
-                .setContentText(found.label)
+                .setContentText(found.rid > 0 ? found.label + " · toucher pour ouvrir la recette" : found.label)
                 .setCategory(Notification.CATEGORY_ALARM)
-                .setContentIntent(stop)
+                .setContentIntent(found.rid > 0 ? openPi(c, found, id) : stop)
                 .setDeleteIntent(stop)
                 .setAutoCancel(true)
                 .addAction(new Notification.Action.Builder(null, "Arrêter", stop).build())
                 .build();
         n.flags |= Notification.FLAG_INSISTENT; // la sonnerie se répète jusqu'à ce qu'on l'arrête
         nm(c).notify(notifId(id), n);
+    }
+
+    /**
+     * Ce qu'ouvre un toucher sur le minuteur : sa recette, en mode cuisine à l'étape du minuteur ;
+     * sans recette, l'accueil. stopId > 0 : la sonnerie de ce minuteur s'arrête aussi.
+     */
+    static Intent openIntent(Context c, T t, long stopId) {
+        if (t != null && t.rid > 0 && Store.find(c, t.rid) != null) {
+            Intent i = new Intent(c, CookActivity.class).putExtra("id", t.rid).putExtra("page", t.step)
+                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            if (t.serv > 0) i.putExtra("serv", t.serv);
+            if (stopId > 0) i.putExtra("stopTimer", stopId);
+            return i;
+        }
+        return new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
+
+    private static PendingIntent openPi(Context c, T t, long stopId) {
+        // un code par minuteur : sinon toutes les notifications ouvriraient la même recette
+        return PendingIntent.getActivity(c, notifId(t.id) + 3, openIntent(c, t, stopId),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     /** Arrêt de la sonnerie : le minuteur est arrêté partout (retiré du site). */
@@ -338,9 +366,7 @@ final class Timers {
         PendingIntent cancel = PendingIntent.getBroadcast(c, notifId(t.id) + 1,
                 new Intent(c, TimerReceiver.class).setAction(TimerReceiver.CANCEL).putExtra("id", t.id),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent open = PendingIntent.getActivity(c, 2,
-                new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = openPi(c, t, 0);
         String at = new SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date(t.end));
         Notification n = new Notification.Builder(c, CH_RUN)
                 .setSmallIcon(R.drawable.ic_timer)

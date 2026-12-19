@@ -146,6 +146,16 @@ public class RecipeActivity extends Activity {
                 if (moldFrom > 0) { moldFrom = 0; moldTo = 0; fillIngs(); } else askMold();
             }
         });
+        // Diviser la préparation : poids total ÷ nombre de parts (pâte en boules, portions…)
+        TextView divBtn = Ui.text(this, "Diviser la préparation", 15, Ui.ACC, true);
+        divBtn.setGravity(Gravity.CENTER_VERTICAL);
+        divBtn.setMinHeight(Ui.dp(this, 48));
+        divBtn.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 12), 0);
+        divBtn.setBackground(Ui.touch(Ui.round(this, 0x00000000, 8, 0)));
+        body.addView(divBtn, Ui.margins(this, -2, -2, -4, 0, 0, 0));
+        divBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { Divide.show(RecipeActivity.this, scaledIngs()); }
+        });
         fillIngs();
 
         if (!r.steps.isEmpty()) body.addView(section("Préparation"));
@@ -398,5 +408,14 @@ public class RecipeActivity extends Activity {
             row.addView(Ui.text(this, s.name, 16, Ui.TXT, false), new LinearLayout.LayoutParams(0, -2, 1));
             ingBox.addView(row);
         }
+    }
+
+    /** Ingrédients pour le nombre de parts et le moule choisis (comme affichés). */
+    private java.util.ArrayList<Qty.Ing> scaledIngs() {
+        java.util.ArrayList<Qty.Ing> out = new java.util.ArrayList<>();
+        int sv = serv > 0 ? serv : r.servings;
+        for (Qty.Ing g : r.ings) out.add(moldFrom > 0 && moldTo > 0
+                ? Qty.scaled(g, r.servings * moldFrom * moldFrom, sv * moldTo * moldTo) : Qty.scaled(g, r.servings, sv));
+        return out;
     }
 }
