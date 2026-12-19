@@ -156,6 +156,7 @@ public class MainActivity extends Activity {
         if (Opts.stamp(this) != optStamp) { recreate(); return; } // une option a changé dans Paramètres
         render(); // relit aussi la liste, qui a pu être modifiée depuis le widget
         syncTick.run();
+        Update.check(this, false); // nouvelle version de l'appli sur le Zima ?
         // minuteurs partagés avec le casque : relus toutes les 4 s tant que l'appli est à l'écran
         SharedTimers.onChange = new Runnable() { public void run() { if (!isFinishing()) render(); } };
         SharedTimers.foreground(this);

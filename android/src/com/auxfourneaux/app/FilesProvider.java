@@ -16,6 +16,7 @@ import java.io.FileNotFoundException;
  * Donne accès à deux dossiers privés, par lien temporaire :
  *  - content://com.auxfourneaux.app.files/photos/… : photos des recettes (lecture, pour WhatsApp)
  *  - content://com.auxfourneaux.app.files/camera/…  : photo en cours de prise (écriture par l'appareil photo)
+ *  - content://com.auxfourneaux.app.files/maj/…     : nouvelle version de l'appli, lue par l'installateur d'Android
  */
 public class FilesProvider extends ContentProvider {
     static final String AUTH = "com.auxfourneaux.app.files";
@@ -37,6 +38,7 @@ public class FilesProvider extends ContentProvider {
         File base;
         if (dir.equals("photos")) base = new File(getContext().getFilesDir(), "photos");
         else if (dir.equals("camera")) base = new File(getContext().getCacheDir(), "camera");
+        else if (dir.equals("maj")) base = new File(getContext().getCacheDir(), "maj");
         else throw new FileNotFoundException();
         File f = new File(base, name);
         if (name.contains("/") || name.contains("..")) throw new FileNotFoundException();
@@ -63,7 +65,7 @@ public class FilesProvider extends ContentProvider {
     }
 
     @Override public String getType(Uri uri) {
-        return "image/jpeg";
+        return uri.getPathSegments().size() > 0 && uri.getPathSegments().get(0).equals("maj") ? "application/vnd.android.package-archive" : "image/jpeg";
     }
     @Override public boolean onCreate() { return true; }
     @Override public Uri insert(Uri uri, ContentValues v) { return null; }
