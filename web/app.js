@@ -317,16 +317,114 @@ const T = {
     this.unlockAudio();
     if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     const dur = secs * 1000;
-    this.list.push({ id: Date.now(), label, end: Date.now() + dur, left: 0, dur, stirs, stirDone: 0 });
+    this.list.push({ id: Date.now(), label, end: Date.now() + dur, left: 0, dur, stirs, stirDone: 0, sid: Share.newId(), sig: '', maj: 0, known: false });
     this.save();
     toast('Minuteur lancé : ' + label);
-    tick(); render();
+    tick(); render(); Share.soon();
   },
   nextStir(t) { return t.stirDone >= t.stirs || !t.dur ? 0 : t.end - t.dur + (t.stirDone + 1) * t.dur / (t.stirs + 1); },
-  pause(id) { const t = this.list.find(x => x.id === id); if (t && !t.left) { t.left = Math.max(1000, t.end - Date.now()); this.save(); } },
-  resume(id) { const t = this.list.find(x => x.id === id); if (t && t.left) { t.end = Date.now() + t.left; t.left = 0; this.save(); } },
-  cancel(id) { this.list = this.list.filter(x => x.id !== id); this.ringing.delete(id); this.save(); },
+  pause(id) { const t = this.list.find(x => x.id === id); if (t && !t.left) { t.left = Math.max(1000, t.end - Date.now()); this.save(); Share.soon(); } },
+  resume(id) { const t = this.list.find(x => x.id === id); if (t && t.left) { t.end = Date.now() + t.left; t.left = 0; this.save(); Share.soon(); } },
+  /** fromSite : arrêté sur le casque ou le téléphone, rien à retirer du site. */
+  cancel(id, fromSite) {
+    const t = this.list.find(x => x.id === id);
+    if (t && t.sid && !fromSite) Share.closed(t.sid);
+    this.list = this.list.filter(x => x.id !== id); this.ringing.delete(id); this.save();
+  },
 };
+
+/**
+ * Minuteurs partagés avec le casque et le téléphone (/api/minuteurs), toutes les 4 s tant que la page
+ * est ouverte. Même logique que l'appli : chaque minuteur qui change est envoyé, ceux qu'on arrête sont
+ * retirés, et ce qui change ailleurs est appliqué ici ; chacun sonne de son côté. Un minuteur arrêté
+ * ailleurs répond 410 : il est retiré ici sans sonner. Les durées voyagent en relatif (« dans »).
+ */
+const Share = {
+  gone: JSON.parse(localStorage.getItem('af_timers_gone') || '[]'),
+  busy: false, again: false,
+  newId() { const b = new Uint8Array(8); crypto.getRandomValues(b); return [...b].map(x => x.toString(16).padStart(2, '0')).join(''); },
+  valid: id => typeof id === 'string' && /^[0-9a-z]{4,32}$/.test(id),
+  state(t, now) { return t.left ? 'pause' : t.end <= now ? 'sonne' : 'tourne'; },
+  sig(t) { const st = this.state(t, Date.now()); return t.label + '|' + Math.round(t.dur / 1000) + '|' + st + '|' + (st === 'pause' ? Math.round(t.left / 1000) : st === 'tourne' ? Math.round(t.end / 1000) : ''); },
+  closed(sid) { if (this.valid(sid)) { this.gone.push(sid); localStorage.setItem('af_timers_gone', JSON.stringify(this.gone)); this.soon(); } },
+  soon() { setTimeout(() => this.tick(), 0); },
+  async call(method, path, body) {
+    const o = { method, headers: { 'X-Fourneaux': '1' }, credentials: 'same-origin' };
+    if (body) { o.body = JSON.stringify(body); o.headers['Content-Type'] = 'application/json'; }
+    const r = await fetch(path, o);
+    let j = null; try { j = await r.json(); } catch (e) { /* rien */ }
+    return { status: r.status, j };
+  },
+  async tick() {
+    if (!S.data || document.hidden) return;
+    if (this.busy) { this.again = true; return; }
+    this.busy = true;
+    try { do { this.again = false; await this.exchange(); } while (this.again); }
+    catch (e) { /* site injoignable : au tour suivant */ }
+    finally { this.busy = false; }
+  },
+  async exchange() {
+    let changed = false;
+    const edit = canEdit();
+    // 1. envoyer ce qui a changé ici
+    for (const t of edit ? [...T.list] : []) {
+      if (!this.valid(t.sid)) continue;
+      const sig = this.sig(t);
+      if (sig === t.sig) continue;
+      const now = Date.now(), st = this.state(t, now);
+      const r = await this.call('POST', '/api/minuteurs/' + t.sid, { nom: t.label, duree: Math.round(t.dur / 1000), etat: st,
+        dans: st === 'tourne' ? Math.max(0, t.end - now) : 0, reste: st === 'pause' ? Math.round(t.left / 1000) : 0, source: 'site' });
+      if (r.status === 410) { T.cancel(t.id, true); changed = true; continue; }
+      if (r.status >= 500 || r.status === 401) return;
+      t.sig = sig; t.known = true;
+      if (r.j && r.j.maj > (t.maj || 0)) t.maj = r.j.maj;
+      T.save();
+    }
+    // 2. retirer du site ce qu'on a arrêté ici
+    if (edit) {
+      for (const sid of [...this.gone]) {
+        const r = await this.call('DELETE', '/api/minuteurs/' + sid);
+        if (r.status >= 500 || r.status === 401) break;
+        this.gone = this.gone.filter(x => x !== sid);
+      }
+      localStorage.setItem('af_timers_gone', JSON.stringify(this.gone));
+    }
+    // 3. relire le site
+    const r = await this.call('GET', '/api/minuteurs');
+    if (r.status !== 200 || !r.j || !Array.isArray(r.j.minuteurs)) return;
+    const srvNow = r.j.maintenant || 0, now = Date.now();
+    const remote = new Map();
+    for (const m of r.j.minuteurs.slice(0, 30)) {
+      if (!m || !this.valid(m.id) || !['tourne', 'pause', 'sonne'].includes(m.etat)) continue;
+      const n = k => Math.max(0, Math.min(Number.isFinite(m[k]) ? m[k] : 0, k === 'dans' ? 86400000 : 86400));
+      remote.set(m.id, { id: m.id, nom: String(m.nom || 'Minuteur').slice(0, 40), etat: m.etat, duree: n('duree'), dans: n('dans'), reste: n('reste'), maj: Number(m.maj) || 0 });
+    }
+    const apply = (t, m) => {
+      t.label = m.nom; t.dur = m.duree * 1000;
+      if (m.etat === 'pause') { t.left = Math.max(1000, m.reste * 1000); T.ringing.delete(t.id); }
+      else if (m.etat === 'tourne' && m.dans > 0) { t.end = now + m.dans; t.left = 0; T.ringing.delete(t.id); }
+      else { t.left = 0; t.end = Math.min(t.end || now, now); } // terminé là-bas : il sonne ici aussi
+      t.maj = m.maj; t.known = true; t.sig = this.sig(t);
+    };
+    const here = new Set();
+    for (const t of [...T.list]) {
+      if (!this.valid(t.sid)) continue;
+      here.add(t.sid);
+      const m = remote.get(t.sid);
+      if (!m) { if (t.known && t.sig === this.sig(t)) { T.cancel(t.id, true); changed = true; } } // arrêté ailleurs
+      else if (m.maj > (t.maj || 0)) { apply(t, m); changed = true; }
+    }
+    for (const m of remote.values()) {
+      if (here.has(m.id) || this.gone.includes(m.id)) continue;
+      if (m.etat === 'sonne' && srvNow - m.maj > 10 * 60000) continue; // terminé depuis longtemps : pas de sonnerie
+      const t = { id: Date.now() + Math.random(), label: m.nom, end: now, left: 0, dur: m.duree * 1000, stirs: 0, stirDone: 0, sid: m.id, sig: '', maj: 0, known: true };
+      apply(t, m);
+      T.list.push(t); changed = true;
+    }
+    if (changed) { T.save(); tick(); render(); }
+  },
+};
+setInterval(() => Share.tick(), 4000);
 const clock = ms => { const s = Math.ceil(ms / 1000); const p = n => String(n).padStart(2, '0'); return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${Math.floor(s / 60)}:${p(s % 60)}`; };
 
 let ringTick = 0;
