@@ -802,10 +802,32 @@ function shareText(r, ings) {
   return lines.join('\n');
 }
 
+/**
+ * Copie un texte. navigator.clipboard n'existe qu'en https : sur le site en http (Tailscale),
+ * on passe par une zone de texte cachée et execCommand('copy'), qui marche partout.
+ */
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* on tente l'autre façon */ }
+  }
+  const t = document.createElement('textarea');
+  t.value = text;
+  t.setAttribute('readonly', '');
+  t.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';
+  document.body.append(t);
+  t.focus();
+  t.select();
+  t.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  t.remove();
+  return ok;
+}
+
 async function share(title, text) {
   if (navigator.share) { try { await navigator.share({ title, text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   choices('Partager', [
-    ['Copier le texte', async () => { try { await navigator.clipboard.writeText(text); toast('Texte copié.'); } catch (e) { toast('Copie impossible.'); } }, true],
+    ['Copier le texte', async () => toast(await copyText(text) ? 'Texte copié.' : 'Copie impossible.'), true],
     ['Envoyer sur WhatsApp', () => window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener,noreferrer')],
   ]);
 }
@@ -1724,7 +1746,8 @@ function accountsAdmin() {
     dialog('Lien d\'invitation', close => h('div', {},
       h('p', { class: 'muted', text: 'À envoyer à la personne (valable 7 jours, une seule fois). Elle doit être sur votre Tailscale pour ouvrir le site.' }),
       h('input', { type: 'text', value: link, readonly: true, onfocus: e => e.target.select(), 'aria-label': 'Lien' }),
-      h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link); toast('Lien copié.'); } catch (e) { toast('Copie impossible : sélectionnez le lien.'); } } }, 'Copier'),
+      h('div', { class: 'foot' }, h('button', { class: 'btn', type: 'button', onclick: async () => toast(await copyText(link) ? 'Lien copié.' : 'Copie impossible : appuyez longuement sur le lien pour le copier.') }, 'Copier'),
+        h('a', { class: 'btn', href: 'https://wa.me/?text=' + encodeURIComponent('Rejoins-moi sur Aux Fourneaux : ' + link), target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp'),
         h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); share('Aux Fourneaux', 'Rejoins-moi sur Aux Fourneaux : ' + link); } }, 'Partager'))));
   });
   return [h('div', { class: 'section' }, h('h2', { text: 'Comptes de la maison' })), box,
