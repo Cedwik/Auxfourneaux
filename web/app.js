@@ -398,7 +398,7 @@ const Share = {
     for (const m of r.j.minuteurs.slice(0, 30)) {
       if (!m || !this.valid(m.id) || !['tourne', 'pause', 'sonne'].includes(m.etat)) continue;
       const n = k => Math.max(0, Math.min(Number.isFinite(m[k]) ? m[k] : 0, k === 'dans' ? 86400000 : 86400));
-      remote.set(m.id, { id: m.id, nom: String(m.nom || 'Minuteur').slice(0, 40), etat: m.etat, duree: n('duree'), dans: n('dans'), reste: n('reste'), maj: Number(m.maj) || 0 });
+      remote.set(m.id, { id: m.id, nom: String(m.nom || 'Minuteur').slice(0, 80), etat: m.etat, duree: n('duree'), dans: n('dans'), reste: n('reste'), maj: Number(m.maj) || 0 });
     }
     const apply = (t, m) => {
       t.label = m.nom; t.dur = m.duree * 1000;
@@ -463,7 +463,7 @@ function timersCard() {
   if (!T.list.length) return null;
   const now = Date.now();
   return h('div', { class: 'timers', role: 'region', 'aria-label': 'Minuteurs en cours' },
-    h('div', { class: 'head', text: T.list.length > 1 ? 'Ça cuit (' + T.list.length + ')' : 'Ça cuit' }),
+    h('div', { class: 'head', text: T.list.length > 1 ? 'Minuteurs (' + T.list.length + ')' : 'Minuteur' }),
     T.list.map(t => {
       const ring = T.ringing.has(t.id);
       return h('div', { class: 'timer-row' },

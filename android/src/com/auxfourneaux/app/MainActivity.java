@@ -718,14 +718,14 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.touch(Ui.round(this, Ui.ACC_LIGHT, 16, 0)));
         card.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
-        card.addView(Ui.text(this, list.size() > 1 ? "Ça cuit (" + list.size() + ")" : "Ça cuit", 15, Ui.ACC, true));
+        card.addView(Ui.text(this, list.size() > 1 ? "Minuteurs (" + list.size() + ")" : "Minuteur", 15, Ui.ACC, true));
         long now = System.currentTimeMillis();
         for (Timers.T t : list) {
             LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setMinimumHeight(Ui.dp(this, 56));
             TextView n = Ui.text(this, t.label, 16, Ui.TXT, false);
-            n.setMaxLines(1);
+            n.setMaxLines(2); // le nom entier (recette, étape, durée) tient sur deux lignes
             n.setEllipsize(android.text.TextUtils.TruncateAt.END);
             r.addView(n, new LinearLayout.LayoutParams(0, -2, 1));
             TextView v = Ui.text(this, t.paused() ? "En pause " + Timers.clock(t.left) : Timers.clock(Math.max(0, t.end - now)), 22, t.paused() ? Ui.SUB : Ui.ACC, true);

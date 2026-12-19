@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub const MAX: usize = 30;
-const NOM_MAX: usize = 40;
+const NOM_MAX: usize = 80;
 const DUREE_MAX_S: i64 = 24 * 3600;
 /// Un minuteur terminé, ou en pause et oublié, disparaît tout seul au bout de ce délai.
 const OUBLI_SONNE_MS: i64 = 2 * 3600 * 1000;
@@ -142,7 +142,7 @@ mod tests {
             assert!(recu(id, &v, now, 0).is_err(), "{id} {v}");
         }
         let long = "x".repeat(100);
-        assert_eq!(recu("abcd1234", &json!({"etat": "pause", "nom": long}), now, 0).unwrap().nom.chars().count(), 40);
+        assert_eq!(recu("abcd1234", &json!({"etat": "pause", "nom": long}), now, 0).unwrap().nom.chars().count(), 80);
     }
 
     #[test]

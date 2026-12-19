@@ -69,7 +69,7 @@ for i, (path, body) in enumerate([
     check(call("POST", path, body)[0] in (400, 404), "refusé %d" % i)
 check(call("DELETE", "/api/minuteurs/..%2Fx")[0] in (400, 404), "suppression : identifiant bizarre refusé")
 s, t = call("POST", "/api/minuteurs/abcd1234", {"etat": "pause", "nom": "x" * 300 + "\u0007", "reste": 5})
-check(s == 200 and len(t["nom"]) == 40 and t["source"] == "site", "nom coupé, source inconnue = site")
+check(s == 200 and len(t["nom"]) == 80 and t["source"] == "site", "nom coupé, source inconnue = site")
 # limite de 30
 for i in range(29):
     call("POST", "/api/minuteurs/zz%04d" % i, {"etat": "pause", "reste": 1})

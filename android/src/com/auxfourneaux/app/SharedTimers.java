@@ -246,7 +246,7 @@ final class SharedTimers {
 
     private static String clean(String s) {
         StringBuilder b = new StringBuilder();
-        for (int i = 0; i < s.length() && b.length() < 40; i++) { char ch = s.charAt(i); if (!Character.isISOControl(ch)) b.append(ch); }
+        for (int i = 0; i < s.length() && b.length() < 80; i++) { char ch = s.charAt(i); if (!Character.isISOControl(ch)) b.append(ch); }
         String r = b.toString().trim();
         return r.isEmpty() ? "Minuteur" : r;
     }

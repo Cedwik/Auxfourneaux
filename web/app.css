@@ -137,7 +137,7 @@ label.field > span { display: block; font-size: 14px; font-weight: 600; color: v
 .timers { background: var(--acc-light); border-radius: var(--r-l); padding: 12px 16px; margin-bottom: 14px; }
 .timers .head { font-weight: 700; color: var(--acc); }
 .timer-row { display: flex; align-items: center; gap: 10px; min-height: 56px; }
-.timer-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer-row .n { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
 .timer-row .n small { display: block; color: var(--sub); }
 .timer-row .v { font-size: 22px; font-weight: 750; color: var(--acc); font-variant-numeric: tabular-nums; }
 .timer-row .v.paused { color: var(--sub); font-size: 17px; }
