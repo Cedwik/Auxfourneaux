@@ -31,8 +31,11 @@ import java.util.HashSet;
 final class SharedTimers {
     private SharedTimers() { }
 
-    /** Pendant qu'un minuteur partagé sonne ici : on relit vite, pour s'arrêter dès qu'on l'arrête ailleurs (PC, casque). */
-    private static final long RINGING_MS = 5000;
+    /**
+     * Pendant qu'un minuteur partagé sonne ici : relecture toutes les 20 s, pour s'arrêter quand on l'arrête ailleurs.
+     * (En 0.19 : alarme exacte toutes les 5 s, retirée : Play Protect bloquait l'appli comme dangereuse.)
+     */
+    private static final long RINGING_MS = 20_000;
     private static final long FG_MS = 4000, BG_ACTIVE_MS = 60_000, BG_IDLE_MS = 15 * 60_000, ACTIVE_FOR_MS = 2 * 3600_000L;
     /** Un minuteur du casque déjà terminé depuis plus longtemps ne fait plus sonner le téléphone. */
     private static final long RING_RECENT_MS = 10 * 60_000;
@@ -367,9 +370,8 @@ final class SharedTimers {
         if (!Sync.configured(c)) { am.cancel(pi); return; }
         long now = System.currentTimeMillis();
         if (arr(c, "sonnes").length() > 0) {
-            // une sonnerie en cours : relecture toutes les 5 s (alarme exacte si permise, comme les minuteurs)
-            if (Timers.exactAllowed(c)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + RINGING_MS, pi);
-            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + RINGING_MS, pi);
+            // une sonnerie en cours : relecture plus fréquente, sans alarme exacte
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + RINGING_MS, pi);
             return;
         }
         boolean active = anyShared || now - p(c).getLong("actif", 0) < ACTIVE_FOR_MS || !Timers.list(c).isEmpty();
