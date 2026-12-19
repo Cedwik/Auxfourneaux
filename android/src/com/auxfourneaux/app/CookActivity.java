@@ -501,6 +501,7 @@ public class CookActivity extends Activity {
         resumed = true;
         if (voice) startVoice();
         SharedTimers.foreground(this); // l'écran se met à jour tout seul : il relit la liste à chaque seconde
+        Timers.onStopped = new Timers.Stopped() { public void stopped(long id) { if (!isFinishing()) stoppedElsewhere(id); } };
     }
 
     @Override
@@ -512,6 +513,7 @@ public class CookActivity extends Activity {
         gesture.reset();
         resumed = false;
         stopVoice(); // le micro est coupé dès qu'on quitte l'écran cuisine
+        Timers.onStopped = null;
         SharedTimers.background(this);
         super.onPause();
     }
@@ -591,13 +593,28 @@ public class CookActivity extends Activity {
                 tone.play();
             }
         } else tone = null;
-        new AlertDialog.Builder(this).setTitle("Minuteur terminé").setMessage(t.label).setCancelable(false)
+        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle("Minuteur terminé").setMessage(t.label).setCancelable(false)
                 .setPositiveButton("Arrêter", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         Timers.stop(CookActivity.this, t.id);
                         if (tone != null) tone.stop();
                     }
                 }).show();
+        ringDialogs.put(t.id, new Object[]{dlg, tone});
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            public void onDismiss(DialogInterface d) { ringDialogs.remove(t.id); }
+        });
+    }
+
+    /** Fenêtres « Minuteur terminé » ouvertes, par minuteur : fermées si on l'arrête ailleurs (PC, casque). */
+    private final java.util.HashMap<Long, Object[]> ringDialogs = new java.util.HashMap<>();
+
+    private void stoppedElsewhere(long id) {
+        Object[] o = ringDialogs.remove(id);
+        if (o == null) return;
+        if (o[1] != null) ((android.media.Ringtone) o[1]).stop();
+        if (((AlertDialog) o[0]).isShowing()) ((AlertDialog) o[0]).dismiss();
+        Toast.makeText(this, "Minuteur arrêté sur un autre appareil.", Toast.LENGTH_SHORT).show();
     }
 
     private static String clock(long secs) {

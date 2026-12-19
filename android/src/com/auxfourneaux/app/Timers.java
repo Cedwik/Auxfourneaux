@@ -296,8 +296,16 @@ final class Timers {
         SharedTimers.stopped(c, id, false);
     }
 
-    /** Arrêté sur le casque : on coupe seulement la sonnerie ici. */
-    static void stopQuiet(Context c, long id) { nm(c).cancel(notifId(id)); }
+    /** Prévenu (fil principal) quand une sonnerie est arrêtée ailleurs : l'écran cuisine ferme sa fenêtre. */
+    interface Stopped { void stopped(long id); }
+    static volatile Stopped onStopped;
+
+    /** Arrêté sur le casque, le PC ou le site : on coupe seulement la sonnerie ici. */
+    static void stopQuiet(Context c, final long id) {
+        nm(c).cancel(notifId(id));
+        final Stopped l = onStopped;
+        if (l != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() { public void run() { l.stopped(id); } });
+    }
 
     /** Sonnerie d'un minuteur terminé ailleurs (casque) que le téléphone ne connaissait pas. */
     static void ringRemote(Context c, long id, String label) {
