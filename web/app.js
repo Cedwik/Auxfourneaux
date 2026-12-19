@@ -446,7 +446,8 @@ function shell(content, opts = {}) {
   const { parts } = route();
   const tab = tabOf(parts);
   const top = h('header', { class: 'top' },
-    opts.back ? iconBtn('back', 'Retour', () => history.length > 1 ? history.back() : go(opts.back)) : null,
+    // toujours vers l'écran parent : l'historique du navigateur peut ramener hors du site (lien d'invitation, Messenger…)
+    opts.back ? iconBtn('back', 'Retour', () => go(opts.back)) : null,
     h('div', { class: 'label', text: opts.label || HEAD[tab] || 'Aux Fourneaux' }),
     opts.actions || null,
     tab === 'reglages' ? null : avatar());
@@ -682,16 +683,51 @@ async function sharedData(kid, fresh) {
   return S.other[kid];
 }
 
-/** Recettes d'une autre cuisine (lecture seule). */
+/** Recettes d'une autre cuisine (lecture seule), avec recherche, rubriques et tri comme les siennes. */
+let sharedQuery = '', sharedGroup = null, sharedKid = null;
 function viewShared(kid) {
+  if (sharedKid !== kid) { sharedKid = kid; sharedQuery = ''; sharedGroup = null; }
   const box = h('div', {}, h('p', { class: 'muted', text: 'Chargement…' }));
   sharedData(kid, true).then(o => {
-    const list = sortedRecipes(o.recettes);
+    const all = o.recettes || [];
+    const groups = [...new Set(all.map(r => r.group).filter(Boolean))].sort(new Intl.Collator('fr', { sensitivity: 'base' }).compare);
+    const search = h('input', { type: 'search', placeholder: 'Nom, #tag, ingrédient', 'aria-label': 'Chercher une recette de ' + o.nom, value: sharedQuery });
+    const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Rubriques' });
+    const listBox = h('div');
+    const fold = g => 'p:' + kid + ':' + g; // repli propre à chaque cuisine partagée
+    const drawChips = () => chips.replaceChildren(...[[null, 'Toutes'], ['★', '★ Ses favoris'], ...groups.map(g => [g, g])].map(([k, l]) =>
+      h('button', { class: 'chip' + (sharedGroup === k ? ' on' : ''), type: 'button', 'aria-pressed': String(sharedGroup === k), onclick: () => { sharedGroup = k; drawChips(); drawList(); } }, l)));
+    const drawList = () => {
+      let list = all.filter(r => matches(r, sharedQuery));
+      if (sharedGroup === '★') list = list.filter(r => r.fav);
+      else if (sharedGroup) list = list.filter(r => r.group === sharedGroup);
+      list = sortedRecipes(list);
+      const card = r => recipeCard(r, kid);
+      const out = [];
+      if (!all.length) out.push(h('div', { class: 'empty', text: o.nom + ' n\'a pas encore de recette.' }));
+      else if (!list.length) out.push(h('div', { class: 'empty', text: 'Aucune recette ne correspond.' }));
+      else if (sharedQuery || sharedGroup) out.push(h('div', { class: 'grid' }, list.map(card)));
+      else {
+        const by = new Map();
+        for (const r of list) { const g = r.group || ''; if (!by.has(g)) by.set(g, []); by.get(g).push(r); }
+        const keys = [...by.keys()].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b, 'fr'));
+        for (const g of keys) {
+          const closed = !!S.collapsed[fold(g)];
+          out.push(h('button', { class: 'group-head' + (closed ? ' closed' : ''), type: 'button', 'aria-expanded': String(!closed), onclick: () => {
+            S.collapsed[fold(g)] = !closed; localStorage.setItem('af_collapsed', JSON.stringify(S.collapsed)); drawList();
+          } }, icon('down'), h('span', { text: g || 'Sans groupe' }), h('span', { class: 'count', text: '(' + by.get(g).length + ')' })));
+          if (!closed) out.push(h('div', { class: 'grid' }, by.get(g).map(card)));
+        }
+      }
+      listBox.replaceChildren(...out);
+    };
+    search.addEventListener('input', () => { sharedQuery = search.value; drawList(); });
     fill(box,
       h('div', { class: 'row', style: 'margin-bottom:14px;align-items:center' }, personBadge(kitchenOf(kid) || { nom: o.nom }, 48),
         h('div', { class: 'grow' }, h('h1', { style: 'font-size:24px', text: 'Recettes de ' + o.nom }),
-          h('div', { class: 'muted small', text: plural(list.length, 'recette', 'recettes') + ' · touchez-en une pour la voir ou la copier' }))),
-      list.length ? h('div', { class: 'grid' }, list.map(r => recipeCard(r, kid))) : h('div', { class: 'empty', text: o.nom + ' n\'a pas encore de recette.' }));
+          h('div', { class: 'muted small', text: plural(all.length, 'recette', 'recettes') + ' · touchez-en une pour la voir ou la copier' }))),
+      h('div', { class: 'searchbar' }, h('div', { class: 'box' }, icon('search'), search)), chips, listBox);
+    drawChips(); drawList();
   }).catch(e => fill(box, h('div', { class: 'empty', text: e.message })));
   return shell(box, { back: '#/recettes', label: 'Recettes partagées' });
 }
