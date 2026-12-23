@@ -41,6 +41,16 @@ final class IdeasStore {
         return 0;
     }
 
+    /** Le plat de cette recette dans le tirage au sort (lié, ou même nom), sinon -1. */
+    static int drawIndex(ArrayList<Ideas.Dish> l, Store.Recipe r) {
+        String k = Search.norm(r.name).trim();
+        for (int i = 0; i < l.size(); i++) {
+            Ideas.Dish d = l.get(i);
+            if (d.recipeId == r.id || Search.norm(d.name).trim().equals(k)) return i;
+        }
+        return -1;
+    }
+
     /** Le plat a été choisi aujourd'hui : il ne sera pas re-proposé pendant quelques jours. */
     static synchronized void chosen(Context c, String name) {
         ArrayList<Ideas.Dish> l = dishes(c);

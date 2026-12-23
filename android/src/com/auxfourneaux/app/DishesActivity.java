@@ -30,6 +30,9 @@ public class DishesActivity extends Screen {
         addButton("+ Ajouter un plat", true, new View.OnClickListener() {
             public void onClick(View v) { askName(); }
         });
+        addButton("Ajouter une de mes recettes", false, new View.OnClickListener() {
+            public void onClick(View v) { pickRecipe(); }
+        });
         addButton("Ajouter mes recettes de plats", false, new View.OnClickListener() {
             public void onClick(View v) { addRecipePlats(); }
         });
@@ -165,6 +168,32 @@ public class DishesActivity extends Screen {
                         build();
                     }
                 }).setNegativeButton("Annuler", null).show();
+    }
+
+    /** Choisir une recette (pas encore dans la liste) et l'ajouter au tirage au sort. */
+    private void pickRecipe() {
+        final ArrayList<Ideas.Dish> l = IdeasStore.dishes(this);
+        final ArrayList<Store.Recipe> rs = new ArrayList<>();
+        for (Store.Recipe r : Store.recipes(this)) if (IdeasStore.drawIndex(l, r) < 0) rs.add(r);
+        if (rs.isEmpty()) {
+            Toast.makeText(this, Store.recipes(this).isEmpty() ? "Aucune recette dans l'application." : "Toutes vos recettes sont déjà dans la liste.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final java.text.Collator col = java.text.Collator.getInstance(java.util.Locale.FRENCH);
+        col.setStrength(java.text.Collator.PRIMARY);
+        java.util.Collections.sort(rs, new java.util.Comparator<Store.Recipe>() {
+            public int compare(Store.Recipe a, Store.Recipe b) { return col.compare(a.name, b.name); }
+        });
+        String[] names = new String[rs.size()];
+        for (int k = 0; k < rs.size(); k++) names[k] = rs.get(k).name;
+        new AlertDialog.Builder(this).setTitle("Ajouter une de mes recettes").setItems(names, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface dlg, int w) {
+                Store.Recipe r = rs.get(w);
+                l.add(new Ideas.Dish(r.name, r.id, 0));
+                IdeasStore.saveDishes(DishesActivity.this, l);
+                build();
+            }
+        }).setNegativeButton("Annuler", null).show();
     }
 
     /** Ajoute (liées) les recettes de la rubrique Plats qui ne sont pas encore dans la liste. */

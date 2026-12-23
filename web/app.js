@@ -1027,7 +1027,8 @@ function viewRecipe(id) {
         S.data.list = j.list; toast(plural(j.added, 'ingrédient ajouté', 'ingrédients ajoutés') + ' à la liste de courses.');
       }) }, icon('cart'), 'Ajouter à la liste de courses'),
       h('button', { class: 'btn block ghost', type: 'button', onclick: () => moldDialog(r) }, 'Adapter à mon moule'),
-      h('button', { class: 'btn block ghost', type: 'button', onclick: () => divideDialog(scaledIngs(r)) }, 'Diviser la préparation')));
+      h('button', { class: 'btn block ghost', type: 'button', onclick: () => divideDialog(scaledIngs(r)) }, 'Diviser la préparation'),
+      !canEdit() ? null : drawButton(r)));
 
   const right = h('div', { class: 'stack' },
     h('div', { class: 'card' }, h('h2', { style: 'font-size:20px', text: 'Préparation' }),
@@ -1596,7 +1597,32 @@ function sortDishes(l, mode) {
   const coll = new Intl.Collator('fr', { sensitivity: 'base' });
   return l.sort((a, b) => (mode === 1 ? b.last - a.last : mode === 2 ? a.last - b.last : 0) || coll.compare(a.name, b.name));
 }
-function saveDishes(l) { return act(async () => { const j = await api('PUT', '/api/plats', l); S.data.dishes = j.dishes; }); }
+/** Le plat de cette recette est-il dans le tirage au sort ? (lié, ou même nom) */
+function drawDish(r) { return S.data.dishes.find(x => x.recipe === r.id || norm(x.name).trim() === norm(r.name).trim()); }
+
+/** Bouton de la fiche recette : ajouter au tirage au sort, ou l'en retirer. */
+function drawButton(r) {
+  const x = drawDish(r);
+  return h('button', { class: 'btn block ghost', type: 'button', onclick: () => {
+    if (x) confirmBox('Retirer « ' + x.name + ' » du tirage au sort ?', 'Retirer', () => saveDishes(S.data.dishes.filter(y => y !== x)).then(ok => ok && toast('Retiré du tirage au sort.')));
+    else saveDishes([...S.data.dishes, { name: r.name, recipe: r.id, last: 0 }]).then(ok => ok && toast('Ajouté au tirage au sort.'));
+  } }, x ? 'Retirer du tirage au sort' : 'Ajouter au tirage au sort');
+}
+
+/** Choisir une de mes recettes et l'ajouter au tirage au sort. */
+function pickRecipeDish() {
+  const free = S.data.recipes.filter(r => !drawDish(r));
+  if (!free.length) { toast(S.data.recipes.length ? 'Toutes vos recettes sont déjà dans la liste.' : 'Aucune recette pour l\'instant.'); return; }
+  dialog('Ajouter une de mes recettes', close => {
+    const inp = h('input', { type: 'search', placeholder: 'Chercher', 'aria-label': 'Chercher une recette' });
+    const list = h('div', { class: 'btn-col', style: 'margin-top:10px;max-height:50vh;overflow:auto' });
+    const draw = () => list.replaceChildren(...sortedRecipes(free.filter(r => matches(r, inp.value))).slice(0, 80).map(r => h('button', { class: 'btn block', type: 'button', onclick: () => { close(); saveDishes([...S.data.dishes, { name: r.name, recipe: r.id, last: 0 }]); } }, r.name)));
+    inp.addEventListener('input', draw); draw();
+    return h('div', {}, inp, list);
+  });
+}
+
+function saveDishes(l) { return act(async () => { const j = await api('PUT', '/api/plats', l); S.data.dishes = j.dishes; return true; }); }
 
 function viewDishes() {
   const d = S.data;
@@ -1612,6 +1638,7 @@ function viewDishes() {
   };
   addInp.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
   box.append(h('div', { class: 'add-line' }, addInp, h('button', { class: 'btn primary', type: 'button', onclick: add }, 'Ajouter')));
+  box.append(h('button', { class: 'btn block', type: 'button', style: 'margin-bottom:10px', onclick: pickRecipeDish }, 'Ajouter une de mes recettes'));
   const missing = d.recipes.filter(r => category(r.group) === 'Plats' && !d.dishes.some(x => x.recipe === r.id || x.name.toLowerCase() === r.name.toLowerCase()));
   if (missing.length) box.append(h('button', { class: 'btn block', type: 'button', style: 'margin-bottom:10px', onclick: () => saveDishes([...d.dishes, ...missing.map(r => ({ name: r.name, recipe: r.id, last: 0 }))]) }, 'Ajouter mes recettes de plats (' + missing.length + ')'));
   if (d.dishes.length) {

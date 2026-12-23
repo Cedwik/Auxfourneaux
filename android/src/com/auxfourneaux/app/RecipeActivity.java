@@ -156,6 +156,17 @@ public class RecipeActivity extends Activity {
         divBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { Divide.show(RecipeActivity.this, scaledIngs()); }
         });
+        // Tirage au sort de « Qu'est-ce qu'on mange ? » : ajouter ce plat, ou l'en retirer
+        final TextView drawBtn = Ui.text(this, "", 15, Ui.ACC, true);
+        drawBtn.setGravity(Gravity.CENTER_VERTICAL);
+        drawBtn.setMinHeight(Ui.dp(this, 48));
+        drawBtn.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 12), 0);
+        drawBtn.setBackground(Ui.touch(Ui.round(this, 0x00000000, 8, 0)));
+        body.addView(drawBtn, Ui.margins(this, -2, -2, -4, 0, 0, 0));
+        drawLabel(drawBtn);
+        drawBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { toggleDraw(drawBtn); }
+        });
         fillIngs();
 
         if (!r.steps.isEmpty()) body.addView(section("Préparation"));
@@ -270,6 +281,31 @@ public class RecipeActivity extends Activity {
     // ---------- Journal ----------
 
     /** Recette en vidéo et page d'origine : ouvertes dans l'appli qui convient (YouTube, Instagram, navigateur). */
+    private void drawLabel(TextView b) {
+        b.setText(IdeasStore.drawIndex(IdeasStore.dishes(this), r) >= 0 ? "Retirer du tirage au sort" : "Ajouter au tirage au sort");
+    }
+
+    private void toggleDraw(final TextView b) {
+        final ArrayList<Ideas.Dish> l = IdeasStore.dishes(this);
+        final int k = IdeasStore.drawIndex(l, r);
+        if (k < 0) {
+            l.add(new Ideas.Dish(r.name, r.id, 0));
+            IdeasStore.saveDishes(this, l);
+            Toast.makeText(this, "Ajouté au tirage au sort.", Toast.LENGTH_SHORT).show();
+            drawLabel(b);
+            return;
+        }
+        new android.app.AlertDialog.Builder(this).setMessage("Retirer « " + l.get(k).name + " » du tirage au sort ?")
+                .setPositiveButton("Retirer", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        l.remove(k);
+                        IdeasStore.saveDishes(RecipeActivity.this, l);
+                        Toast.makeText(RecipeActivity.this, "Retiré du tirage au sort.", Toast.LENGTH_SHORT).show();
+                        drawLabel(b);
+                    }
+                }).setNegativeButton("Annuler", null).show();
+    }
+
     private void links(LinearLayout body) {
         if (r.video.isEmpty() && r.source.isEmpty()) return;
         body.addView(section("Liens"));
