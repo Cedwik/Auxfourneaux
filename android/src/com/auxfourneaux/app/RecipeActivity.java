@@ -172,6 +172,7 @@ public class RecipeActivity extends Activity {
         if (!r.steps.isEmpty()) body.addView(section("Préparation"));
         for (int i = 0; i < r.steps.size(); i++) {
             LinearLayout row = new LinearLayout(this);
+            row.setBaselineAligned(false); // sinon le texte est décalé vers le bas et sa dernière ligne coupée (p, g, q)
             TextView num = Ui.box(this, String.valueOf(i + 1), 34, Ui.ACC, Ui.ON_ACC, 17);
             num.setTextSize(16 * Ui.K);
             row.addView(num);

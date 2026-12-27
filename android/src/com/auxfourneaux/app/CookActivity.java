@@ -430,6 +430,7 @@ public class CookActivity extends Activity {
             String t = Qty.display(moldFrom > 0 && moldTo > 0
                     ? Qty.scaled(g, r.servings * moldFrom * moldFrom, serv * moldTo * moldTo) : Qty.scaled(g, r.servings, serv));
             LinearLayout row = new LinearLayout(this);
+            row.setBaselineAligned(false);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinimumHeight(Ui.dp(this, 60));
             row.setBackground(Ui.touch(Ui.round(this, 0x00000000, 10, 0)));

@@ -1041,6 +1041,7 @@ public class MainActivity extends Activity {
 
     private View itemRow(final Store.Item it) {
         LinearLayout row = new LinearLayout(this);
+        row.setBaselineAligned(false);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(Ui.dp(this, 64));
         row.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
