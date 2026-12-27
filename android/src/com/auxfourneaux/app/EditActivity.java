@@ -90,8 +90,17 @@ public class EditActivity extends Activity {
             for (String g : gs) if (Ideas.category(g).equals(Ideas.category(c))) has = true;
             if (!has) gs.add(c);
         }
-        group = suggest(r.group, "Entrées, Plats, Desserts… (autre groupe = rubrique Autres)", gs);
-        group.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        // Liste déroulante : un groupe déjà utilisé, ou « Nouveau groupe… » pour en écrire un autre
+        final java.util.TreeMap<String, String> uniq = new java.util.TreeMap<>(java.text.Collator.getInstance(java.util.Locale.FRENCH));
+        for (String g : gs) if (!g.trim().isEmpty()) uniq.put(g.trim(), g.trim());
+        final java.util.ArrayList<String> groups = new java.util.ArrayList<>(uniq.values());
+        group = suggest(r.group, "Choisir un groupe", new java.util.ArrayList<String>());
+        group.setFocusable(false);
+        group.setCursorVisible(false);
+        group.setCompoundDrawablesWithIntrinsicBounds(0, 0, android.R.drawable.arrow_down_float, 0);
+        group.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { pickGroup(groups); }
+        });
         body.addView(group);
 
         body.addView(label("Tags (séparés par des virgules)"));
@@ -193,6 +202,28 @@ public class EditActivity extends Activity {
             public void onFocusChange(View v, boolean has) { if (has && a.getAdapter().getCount() > 0) a.showDropDown(); }
         });
         return a;
+    }
+
+    private void pickGroup(final java.util.ArrayList<String> groups) {
+        final String[] items = new String[groups.size() + 1];
+        for (int i = 0; i < groups.size(); i++) items[i] = groups.get(i);
+        items[groups.size()] = "Nouveau groupe…";
+        new android.app.AlertDialog.Builder(this).setTitle("Groupe").setItems(items, new android.content.DialogInterface.OnClickListener() {
+            public void onClick(android.content.DialogInterface d, int w) {
+                if (w < groups.size()) { group.setText(groups.get(w)); return; }
+                final EditText e = field("", "Ex. : Pains", false);
+                android.widget.LinearLayout wrap = new android.widget.LinearLayout(EditActivity.this);
+                wrap.setPadding(Ui.dp(EditActivity.this, 20), Ui.dp(EditActivity.this, 8), Ui.dp(EditActivity.this, 20), 0);
+                wrap.addView(e, new android.widget.LinearLayout.LayoutParams(-1, -2));
+                new android.app.AlertDialog.Builder(EditActivity.this).setTitle("Nouveau groupe").setView(wrap)
+                        .setPositiveButton("Valider", new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface x, int y) {
+                                String n = e.getText().toString().trim();
+                                if (!n.isEmpty()) group.setText(n);
+                            }
+                        }).setNegativeButton("Annuler", null).show();
+            }
+        }).setNegativeButton("Annuler", null).show();
     }
 
     private TextView label(String s) {
