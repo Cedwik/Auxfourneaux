@@ -95,8 +95,30 @@ public class EditActivity extends Activity {
         body.addView(group);
 
         body.addView(label("Tags (séparés par des virgules)"));
-        tags = field(android.text.TextUtils.join(", ", r.tags), "Ex. : levain, cocotte, week-end", false);
-        tags.setInputType(InputType.TYPE_CLASS_TEXT);
+        // Tags déjà utilisés dans les recettes, proposés en liste (plusieurs, séparés par des virgules)
+        java.util.TreeMap<String, String> known = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (Store.Recipe x : Store.recipes(this)) for (String t : x.tags) if (!t.trim().isEmpty()) known.put(t.trim(), t.trim());
+        final android.widget.MultiAutoCompleteTextView mt = new android.widget.MultiAutoCompleteTextView(this);
+        mt.setTokenizer(new android.widget.MultiAutoCompleteTextView.CommaTokenizer());
+        mt.setThreshold(0);
+        mt.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, new java.util.ArrayList<>(known.values())));
+        String cur = android.text.TextUtils.join(", ", r.tags);
+        mt.setText(cur.isEmpty() ? "" : cur + ", ");
+        mt.setHint("Ex. : levain, cocotte, week-end");
+        mt.setSingleLine(true);
+        mt.setInputType(InputType.TYPE_CLASS_TEXT);
+        mt.setTextSize(16 * Ui.K);
+        mt.setTextColor(Ui.TXT);
+        mt.setBackground(Ui.round(this, Ui.CARD, 12, Ui.LINE));
+        int tp = Ui.dp(this, 12);
+        mt.setPadding(tp, tp, tp, tp);
+        mt.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            public void onFocusChange(View v, boolean has) { if (has && mt.getAdapter().getCount() > 0) mt.showDropDown(); }
+        });
+        mt.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (mt.getAdapter().getCount() > 0) mt.showDropDown(); }
+        });
+        tags = mt;
         body.addView(tags);
 
         body.addView(label("Photo"));
