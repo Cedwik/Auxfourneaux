@@ -11,7 +11,7 @@ import java.util.Calendar;
 
 /** Fiches de référence, en lecture : températures à cœur, remplacements, fruits et légumes de saison. */
 public class ReferenceActivity extends Screen {
-    static final String KIND = "kind", TEMPS = "temps", SUBS = "subs", SEASON = "season";
+    static final String KIND = "kind", TEMPS = "temps", SUBS = "subs", SEASON = "season", TIPS = "tips";
     private int month = Calendar.getInstance().get(Calendar.MONTH);
 
     @Override
@@ -24,6 +24,7 @@ public class ReferenceActivity extends Screen {
         String k = getIntent().getStringExtra(KIND);
         if (TEMPS.equals(k)) temps();
         else if (SUBS.equals(k)) subs();
+        else if (TIPS.equals(k)) tips();
         else season();
     }
 
@@ -57,6 +58,20 @@ public class ReferenceActivity extends Screen {
             r.setBackground(Ui.round(this, Ui.CARD, 12, Ui.LINE));
             r.addView(Ui.text(this, Kitchen.SUBS[i], 16, Ui.TXT, true));
             r.addView(Ui.text(this, Kitchen.SUBS[i + 1], 15, Ui.ACC, false), Ui.margins(this, -1, -2, 0, 4, 0, 0));
+            body.addView(r, Ui.margins(this, -1, -2, 0, 0, 0, 8));
+        }
+    }
+
+    private void tips() {
+        frame("Astuces");
+        hint("Les gestes qui sauvent une recette.");
+        for (int i = 0; i + 1 < Kitchen.TIPS.length; i += 2) {
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+            r.setBackground(Ui.round(this, Ui.CARD, 12, Ui.LINE));
+            r.addView(Ui.text(this, Kitchen.TIPS[i], 16, Ui.TXT, true));
+            r.addView(Ui.text(this, Kitchen.TIPS[i + 1], 15, Ui.TXT, false), Ui.margins(this, -1, -2, 0, 4, 0, 0));
             body.addView(r, Ui.margins(this, -1, -2, 0, 0, 0, 8));
         }
     }

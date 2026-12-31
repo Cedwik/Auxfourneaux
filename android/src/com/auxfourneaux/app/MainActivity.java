@@ -872,6 +872,7 @@ public class MainActivity extends Activity {
                 {"Convertisseur", "Tasses, onces, °F, thermostat", new Intent(this, ConvertActivity.class)},
                 {"Remplacements", "Il manque un ingrédient ?", new Intent(this, ReferenceActivity.class).putExtra(ReferenceActivity.KIND, ReferenceActivity.SUBS)},
                 {"De saison", "Fruits et légumes du mois", new Intent(this, ReferenceActivity.class).putExtra(ReferenceActivity.KIND, ReferenceActivity.SEASON)},
+                {"Astuces", "Blancs en neige, chocolat qui fige…", new Intent(this, ReferenceActivity.class).putExtra(ReferenceActivity.KIND, ReferenceActivity.TIPS)},
                 {"Menu de la semaine", "7 jours, et les courses en un geste", new Intent(this, WeekActivity.class)}};
         for (int i = 0; i < tools.length; i += 2) {
             LinearLayout row = new LinearLayout(this);

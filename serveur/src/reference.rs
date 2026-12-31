@@ -17,6 +17,30 @@ const TEMPS: &[&[&str]] = &[
 const TEMPS_NOTE: &str = "Mesurer au cœur, dans la partie la plus épaisse, loin de l'os. \
 Une viande gagne encore 2 à 5 °C au repos : la sortir un peu avant la température visée.";
 
+/// Astuces de cuisine : titre, puis l'astuce.
+const TIPS: &[&str] = &[
+    "Blancs en neige : quand s'arrêter",
+    "Trois stades : mousseux (continuer), neige souple, puis bec d'oiseau : brillants, la pointe se courbe au bout du fouet. Pour une mousse, s'arrêter au bec d'oiseau.",
+    "Blancs en neige : bien les monter",
+    "Bol en verre ou inox parfaitement propre, aucune trace de jaune ni de gras, blancs à température ambiante. Une pincée de sel ou quelques gouttes de citron au départ.",
+    "Serrer les blancs",
+    "Ajouter le sucre en pluie à la fin et fouetter encore 30 s à 1 min : ils deviennent fermes, brillants et ne rendent plus d'eau. Les utiliser tout de suite.",
+    "Blancs qui rendent de l'eau",
+    "Ils ont attendu ou ont été trop battus. Refouetter 20 à 30 s avec une pincée de sucre. Granuleux : ajouter un blanc frais et refouetter. Ne pas verser le liquide du fond.",
+    "Chocolat qui fige avec les jaunes",
+    "Ajouter 1 à 2 c. à s. de lait ou de crème très chauds et fouetter vivement (ou mixer). Si besoin, quelques secondes au bain-marie en fouettant.",
+    "Éviter que le chocolat fige",
+    "Œufs à température ambiante, chocolat tiédi vers 40 à 45 °C, jaunes fouettés d'abord avec le sucre ou ajoutés un par un.",
+    "Jaunes et sucre",
+    "Ne jamais laisser le sucre posé sur les jaunes sans remuer : il les « cuit » et forme des grains. Fouetter aussitôt.",
+    "Incorporer les blancs",
+    "Fouetter franchement un quart des blancs dans la préparation pour la détendre, puis ajouter le reste à la maryse en soulevant la masse du fond vers le haut.",
+    "Mousse au chocolat trop liquide",
+    "La laisser prendre une nuit (crème dense), ou ajouter 2 à 3 blancs bien montés, ou 15 à 20 cl de crème fouettée. Sinon, la cuire 20 à 25 min à 180 °C comme un fondant.",
+    "Buns bien plats",
+    "Les faire lever et cuire dans des cercles de 10 cm (ou des anneaux de papier alu plié). Les couvrir d'un torchon à la sortie du four pour qu'ils restent moelleux.",
+];
+
 const SUBS: &[&str] = &[
     "Babeurre (lait battu), 250 ml", "250 ml de lait + 1 c. à s. de jus de citron ou de vinaigre, 10 min de repos",
     "Levure fraîche, 21 g", "7 g de levure sèche (3 fois moins)",
@@ -74,7 +98,8 @@ pub fn all() -> Value {
         .collect();
     let subs: Vec<Value> = SUBS.chunks(2).map(|p| json!([p[0], p[1]])).collect();
     let season: Vec<Value> = (0..12).map(|i| json!({"month": MONTHS[i], "veg": VEG[i], "fruits": FRUITS[i]})).collect();
-    json!({"temps": temps, "tempsNote": TEMPS_NOTE, "subs": subs, "season": season, "cupKinds": CUP_KINDS, "units": UNITS})
+    let tips: Vec<Value> = TIPS.chunks(2).map(|p| json!([p[0], p[1]])).collect();
+    json!({"temps": temps, "tempsNote": TEMPS_NOTE, "subs": subs, "tips": tips, "season": season, "cupKinds": CUP_KINDS, "units": UNITS})
 }
 
 /// Arrondi lisible : 5 près au-dessus de 100, 1 près au-dessus de 10, sinon 0,5 près ; virgule française.

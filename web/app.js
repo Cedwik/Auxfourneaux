@@ -1421,6 +1421,7 @@ function viewKitchen() {
     ['#/cuisine/convertisseur', 'Convertisseur', 'Tasses, onces, °F, thermostat, moule', 'scale'],
     ['#/cuisine/remplacements', 'Remplacements', 'Il manque un ingrédient ?', 'swap'],
     ['#/cuisine/saison', 'De saison', 'Fruits et légumes du mois', 'leaf'],
+    ['#/cuisine/astuces', 'Astuces', 'Blancs en neige, chocolat qui fige…', 'list'],
     ['#/semaine', 'Menu de la semaine', '7 jours, et les courses en un geste', 'calendar'],
     ['#/plats', 'Mes plats habituels', 'La liste du tirage au sort', 'list'],
   ];
@@ -1496,6 +1497,16 @@ function viewSubs() {
     const draw = () => tb.replaceChildren(...ref.subs.filter(([a, b]) => !inp.value || norm(a + ' ' + b).includes(norm(inp.value))).map(([a, b]) => h('tr', {}, h('td', {}, h('b', { text: a })), h('td', { text: b }))));
     inp.addEventListener('input', draw); draw();
     return h('div', {}, inp, h('div', { class: 'card', style: 'margin-top:12px' }, h('table', { class: 'ref wide' }, h('thead', {}, h('tr', {}, h('td', {}, h('span', { class: 'muted small', text: 'Il me manque' })), h('td', {}, h('span', { class: 'muted small', text: 'Je remplace par' })))), tb)));
+  });
+}
+
+function viewTips() {
+  return refPage('Astuces', ref => {
+    const inp = h('input', { type: 'search', placeholder: 'Chercher : blancs, chocolat…', 'aria-label': 'Chercher une astuce' });
+    const list = h('div', { style: 'margin-top:12px' });
+    const draw = () => list.replaceChildren(...(ref.tips || []).filter(([a, b]) => !inp.value || norm(a + ' ' + b).includes(norm(inp.value))).map(([a, b]) => h('div', { class: 'card' }, h('h2', { style: 'font-size:17px;margin-bottom:4px', text: a }), h('p', { text: b }))));
+    inp.addEventListener('input', draw); draw();
+    return h('div', {}, inp, list);
   });
 }
 
@@ -2000,7 +2011,7 @@ function render() {
     case 'modifier': v = viewEdit(parts[1] || 'nouvelle'); break;
     case 'courses': v = viewList(); break;
     case 'cuisine':
-      v = ({ cuissons: viewCookings, temperatures: viewTemps, convertisseur: viewConvert, remplacements: viewSubs, saison: viewSeason }[parts[1]] || viewKitchen)(); break;
+      v = ({ cuissons: viewCookings, temperatures: viewTemps, convertisseur: viewConvert, remplacements: viewSubs, saison: viewSeason, astuces: viewTips }[parts[1]] || viewKitchen)(); break;
     case 'semaine': v = viewWeek(); break;
     case 'plats': v = viewDishes(); break;
     case 'avec': v = viewWith(q.get('q') || ''); break;

@@ -193,6 +193,7 @@ s, d = j("GET", "/api/convertir?v=350&u=6&k=0")
 check(d["text"] == "175 °C (thermostat 6)", "convertisseur")
 s, d = j("GET", "/api/reference")
 check(len(d["temps"]) == 5 and len(d["season"]) == 12, "référence")
+check(len(d["tips"]) == 10 and all(len(t) == 2 for t in d["tips"]), "astuces")
 
 # --- Sauvegarde ---
 s, b, h = call("GET", "/api/sauvegarde")
